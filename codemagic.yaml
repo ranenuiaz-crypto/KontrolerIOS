@@ -17,7 +17,14 @@ workflows:
       - name: Build unsigned .app
         script: |
           cd ios/App
-          xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CONFIGURATION_BUILD_DIR=build
+          set +e
+          xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CONFIGURATION_BUILD_DIR=build > build.log 2>&1
+          STATUS=$?
+          if [ $STATUS -ne 0 ]; then
+            echo "=== EXACT ERRORS ==="
+            grep -nE "error:" build.log || tail -n 50 build.log
+            exit $STATUS
+          fi
       - name: Package .ipa
         script: |
           mkdir -p Payload
