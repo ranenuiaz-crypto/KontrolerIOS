@@ -18,7 +18,7 @@ workflows:
         script: |
           cd ios/App
           set +e
-          xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CONFIGURATION_BUILD_DIR=build > build.log 2>&1
+          xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO > build.log 2>&1
           STATUS=$?
           if [ $STATUS -ne 0 ]; then
             echo "=== EXACT ERRORS ==="
@@ -28,7 +28,7 @@ workflows:
       - name: Package .ipa
         script: |
           mkdir -p Payload
-          cp -r ios/App/build/App.app Payload/
+          cp -r ios/App/build/Build/Products/Release-iphoneos/App.app Payload/
           zip -r Kontroler.ipa Payload
     artifacts:
       - Kontroler.ipa
