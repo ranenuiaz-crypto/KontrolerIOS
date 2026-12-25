@@ -11,8 +11,10 @@ workflows:
       - name: Install dependencies & sync Capacitor
         script: |
           npm install
-          sed -i '' "s/platform :ios.*/platform :ios, '15.0'/g" ios/App/Podfile
-          sed -i '' "s/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g" ios/App/App.xcodeproj/project.pbxproj
+          perl -i -pe "s/platform :ios.*/platform :ios, '16.0'/g" ios/App/Podfile
+          perl -i -pe "s/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;/IPHONEOS_DEPLOYMENT_TARGET = 16.0;/g" ios/App/App.xcodeproj/project.pbxproj
+          echo "=== Podfile content ==="
+          cat ios/App/Podfile
           npx cap sync ios
       - name: Build unsigned .app
         script: |
