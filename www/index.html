@@ -1,0 +1,4058 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Контролер — облік показників абонентів</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+          colors: {
+            viber: {
+              50: '#f5f3ff',
+              100: '#ede9fe',
+              200: '#ddd6fe',
+              500: '#7360f2',
+              600: '#624de3',
+              700: '#513dc2',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background-color: #f4f5f9;
+      color: #1e293b;
+    }
+    .tab-btn.active {
+      background-color: #7360f2;
+      color: #ffffff;
+      box-shadow: 0 2px 8px rgba(115, 96, 242, 0.28);
+    }
+    .tab-btn:not(.active):hover {
+      background-color: #ede9fe;
+      color: #513dc2;
+    }
+    .fade-in {
+      animation: fadeIn 0.2s ease-out;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    textarea:focus, input:focus, select:focus {
+      outline: none;
+      border-color: #7360f2;
+      box-shadow: 0 0 0 3px rgba(115, 96, 242, 0.14);
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <!-- Hidden global photo input -->
+  <input id="globalPhotoInput" type="file" accept="image/*" class="hidden" />
+  <input id="backupRestoreInput" type="file" accept=".json,application/json" class="hidden" />
+
+  <!-- Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-xl bg-viber-500 text-white flex items-center justify-center shadow-sm shrink-0">
+          <i data-lucide="message-circle" class="w-5 h-5"></i>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-base sm:text-lg font-bold text-slate-900 leading-tight truncate">Контролер</h1>
+          <p class="text-xs text-slate-500 truncate">Розсилка, фото лічильників, архів списків і пошук</p>
+        </div>
+      </div>
+
+      <!-- Active List Switcher + Hourly Badge -->
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <div class="flex items-center gap-1.5 bg-slate-100 border border-slate-200 rounded-xl px-2.5 py-1.5">
+          <i data-lucide="folder" class="w-3.5 h-3.5 text-viber-600 shrink-0"></i>
+          <select id="activeListSelect" class="bg-transparent text-xs font-semibold text-slate-800 max-w-[180px] sm:max-w-[230px] pr-1 focus:shadow-none focus:border-transparent" title="Активний список"></select>
+          <button id="manageListsBtn" title="Керування списками (створити, копіювати на новий місяць, перейменувати)" class="p-1 rounded-md hover:bg-white text-slate-600 hover:text-viber-600 transition">
+            <i data-lucide="settings-2" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <div id="headerHourlyBadge" class="px-3 py-1.5 rounded-full font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1.5">
+          <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+          <span>За годину: <strong id="hourlyCountTop">0</strong>/<span id="hourlyLimitTop">12</span></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <div class="max-w-6xl mx-auto px-4 pb-3 overflow-x-auto no-scrollbar">
+      <nav class="flex items-center gap-1.5 min-w-max" role="tablist">
+        <button data-tab="queue" class="tab-btn active px-3.5 py-2 rounded-lg text-sm font-medium transition flex items-center gap-2">
+          <i data-lucide="send" class="w-4 h-4"></i>
+          <span>Черга відправки</span>
+        </button>
+        <button data-tab="search" class="tab-btn px-3.5 py-2 rounded-lg text-sm font-medium text-slate-600 transition flex items-center gap-2">
+          <i data-lucide="search" class="w-4 h-4"></i>
+          <span>Пошук / Запізнілі</span>
+        </button>
+        <button data-tab="list" class="tab-btn px-3.5 py-2 rounded-lg text-sm font-medium text-slate-600 transition flex items-center gap-2">
+          <i data-lucide="users" class="w-4 h-4"></i>
+          <span>Список (<span id="tabListCount">0</span>)</span>
+        </button>
+        <button data-tab="import" class="tab-btn px-3.5 py-2 rounded-lg text-sm font-medium text-slate-600 transition flex items-center gap-2">
+          <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+          <span>Імпорт списку</span>
+        </button>
+        <button data-tab="templates" class="tab-btn px-3.5 py-2 rounded-lg text-sm font-medium text-slate-600 transition flex items-center gap-2">
+          <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+          <span>Шаблони і ліміти</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="max-w-6xl w-full mx-auto px-4 py-5 flex-1">
+    <!-- TAB 1: QUEUE -->
+    <section id="tab-queue" class="tab-panel fade-in space-y-4">
+      <!-- KPI Strip -->
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+        <div class="bg-white rounded-xl p-3.5 border border-slate-200 shadow-sm">
+          <div class="text-xs text-slate-500 font-medium">Всього у списку</div>
+          <div id="kpiTotal" class="text-2xl font-bold text-slate-900 mt-1">0</div>
+        </div>
+        <div class="bg-white rounded-xl p-3.5 border border-slate-200 shadow-sm">
+          <div class="text-xs text-slate-500 font-medium">Очікують відправки</div>
+          <div id="kpiPending" class="text-2xl font-bold text-viber-600 mt-1">0</div>
+        </div>
+        <div class="bg-white rounded-xl p-3.5 border border-slate-200 shadow-sm">
+          <div class="text-xs text-slate-500 font-medium">Відправлено</div>
+          <div id="kpiSent" class="text-2xl font-bold text-amber-600 mt-1">0</div>
+        </div>
+        <div class="bg-white rounded-xl p-3.5 border border-slate-200 shadow-sm">
+          <div class="text-xs text-slate-500 font-medium">Отримано показник</div>
+          <div id="kpiDone" class="text-2xl font-bold text-emerald-600 mt-1">0</div>
+        </div>
+        <div class="bg-white rounded-xl p-3.5 border border-slate-200 shadow-sm col-span-2 sm:col-span-1">
+          <div class="text-xs text-slate-500 font-medium">Із фото лічильника</div>
+          <div id="kpiPhotos" class="text-2xl font-bold text-indigo-600 mt-1">0</div>
+        </div>
+      </div>
+
+      <!-- Cooldown / Hourly Warning Banner -->
+      <div id="cooldownBanner" class="hidden bg-amber-50 border border-amber-200 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-9 h-9 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+            <i data-lucide="timer" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <div class="text-sm font-semibold text-amber-900">
+              Безпечна пауза перед наступним повідомленням: <span id="cooldownSeconds">40</span> с
+            </div>
+            <div class="text-xs text-amber-700">Захист від спам-фільтра Viber. Текст уже можна переглянути або підготувати.</div>
+          </div>
+        </div>
+        <button id="skipCooldownBtn" class="px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-800 text-xs font-medium hover:bg-amber-100 transition">
+          Пропустити паузу
+        </button>
+        <div class="w-full h-1.5 bg-amber-200 rounded-full overflow-hidden">
+          <div id="cooldownBar" class="h-full bg-amber-500 transition-all duration-300" style="width: 100%"></div>
+        </div>
+      </div>
+
+      <div id="hourlyLimitBanner" class="hidden bg-rose-50 border border-rose-200 rounded-xl p-3.5 flex items-start gap-3">
+        <i data-lucide="alert-triangle" class="w-5 h-5 text-rose-600 shrink-0 mt-0.5"></i>
+        <div class="text-sm text-rose-800">
+          <strong>Досягнуто рекомендований ліміт за останню годину.</strong>
+          Щоб Viber не заблокував номер, краще зробити перерву або продовжити трохи пізніше (змінити ліміт можна на вкладці «Шаблони і ліміти»).
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+        <!-- Active Card -->
+        <div class="lg:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div id="emptyQueueState" class="hidden p-8 text-center">
+            <div class="w-12 h-12 rounded-full bg-viber-50 text-viber-500 flex items-center justify-center mx-auto mb-3">
+              <i data-lucide="inbox" class="w-6 h-6"></i>
+            </div>
+            <h2 class="text-base font-bold text-slate-900">Цей список порожній</h2>
+            <p class="text-sm text-slate-500 mt-1 max-w-md mx-auto">Імпортуйте список абонентів або додайте запис вручну, щоб почати безпечну відправку через Viber.</p>
+            <button data-goto-tab="import" class="mt-4 px-4 py-2 rounded-xl bg-viber-500 text-white text-sm font-medium hover:bg-viber-600 transition">
+              Перейти до імпорту
+            </button>
+          </div>
+
+          <div id="activeCardBody">
+            <!-- Subscriber Header -->
+            <div class="p-4 sm:p-5 border-b border-slate-100 bg-slate-50/70 flex flex-wrap items-start justify-between gap-3">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2 mb-1">
+                  <span id="activeStatusBadge" class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-viber-100 text-viber-700">Очікує</span>
+                  <span id="activeLateBadge" class="hidden px-2 py-0.5 rounded-full text-[11px] font-semibold bg-orange-100 text-orange-800 border border-orange-200">Із запізненням</span>
+                  <span id="activeAccountBadge" class="px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-200/80 text-slate-700">о/р —</span>
+                  <span id="activeTemplateBadge" class="px-2 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700">Шаблон 1</span>
+                </div>
+                <h2 id="activeName" class="text-lg sm:text-xl font-bold text-slate-900 truncate">—</h2>
+                <p id="activeAddress" class="text-sm text-slate-600 flex items-center gap-1.5 mt-0.5">
+                  <i data-lucide="map-pin" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i>
+                  <span>—</span>
+                </p>
+                <p id="activeReceivedMeta" class="hidden text-[11px] text-emerald-700 mt-1 flex items-center gap-1">
+                  <i data-lucide="clock" class="w-3 h-3"></i>
+                  <span></span>
+                </p>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button id="prevSubBtn" title="Попередній" class="p-2 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition">
+                  <i data-lucide="chevron-left" class="w-4 h-4"></i>
+                </button>
+                <span id="queuePositionText" class="text-xs font-medium text-slate-500 px-1.5">1 / 1</span>
+                <button id="nextSubBtn" title="Наступний" class="p-2 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition">
+                  <i data-lucide="chevron-right" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+
+            <!-- Phone Selection -->
+            <div class="px-4 sm:px-5 pt-4">
+              <div class="flex items-center justify-between gap-2 mb-2">
+                <span class="text-xs font-semibold uppercase tracking-wide text-slate-500">Номер телефону для Viber</span>
+                <span class="text-[11px] text-slate-400">Радимо спершу писати лише на №1</span>
+              </div>
+              <div id="phoneChips" class="flex flex-wrap gap-2"></div>
+            </div>
+
+            <!-- Message Editor -->
+            <div class="p-4 sm:p-5">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <label for="messagePreview" class="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Унікальний текст повідомлення
+                </label>
+                <button id="rotateTemplateBtn" class="text-xs font-medium text-viber-600 hover:text-viber-700 flex items-center gap-1 px-2 py-1 rounded-md hover:bg-viber-50 transition">
+                  <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                  <span>Інший варіант тексту</span>
+                </button>
+              </div>
+              <textarea id="messagePreview" rows="4" class="w-full rounded-xl border border-slate-300 bg-white p-3.5 text-sm text-slate-800 leading-relaxed resize-y"></textarea>
+
+              <!-- Primary Actions -->
+              <div class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button id="sendViberBtn" class="w-full px-4 py-3 rounded-xl bg-viber-500 hover:bg-viber-600 active:bg-viber-700 text-white font-semibold text-sm shadow-sm transition flex items-center justify-center gap-2">
+                  <i data-lucide="message-circle" class="w-4 h-4"></i>
+                  <span>Скопіювати і відкрити у Viber</span>
+                </button>
+                <button id="prepareSmsBtn" class="w-full px-4 py-3 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200 font-semibold text-sm transition flex items-center justify-center gap-2">
+                  <i data-lucide="message-square-text" class="w-4 h-4"></i>
+                  <span>Перевірити й відкрити SMS</span>
+                </button>
+                <button id="copyTextBtn" class="w-full px-4 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-sm transition flex items-center justify-center gap-2">
+                  <i data-lucide="copy" class="w-4 h-4"></i>
+                  <span>Лише скопіювати текст</span>
+                </button>
+              </div>
+
+              <!-- Reading + Photo Upload Block -->
+              <div class="mt-4 pt-4 border-t border-slate-100 space-y-3">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+                  <div>
+                    <label for="activeReadingInput" class="block text-xs font-medium text-slate-600 mb-1">Показник лічильника (коли скинуть)</label>
+                    <div class="flex gap-2">
+                      <input id="activeReadingInput" type="text" placeholder="напр. 12456" class="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                      <button id="saveReadingBtn" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition whitespace-nowrap">
+                        Зберегти
+                      </button>
+                    </div>
+                    <label class="inline-flex items-center gap-1.5 mt-2 text-xs text-slate-600 cursor-pointer">
+                      <input id="activeLateCheckbox" type="checkbox" class="accent-orange-500 rounded" />
+                      <span>Позначити як «Здано із запізненням»</span>
+                    </label>
+                  </div>
+
+                  <!-- Meter Photo Slot -->
+                  <div class="bg-slate-50 border border-dashed border-slate-300 rounded-xl p-2.5 flex items-center gap-3">
+                    <div id="activePhotoPreviewWrap" class="w-16 h-16 rounded-lg bg-slate-200/70 overflow-hidden shrink-0 flex items-center justify-center text-slate-400">
+                      <i data-lucide="camera" class="w-6 h-6"></i>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                      <div class="text-xs font-semibold text-slate-700">Фото лічильника</div>
+                      <div id="activePhotoStatus" class="text-[11px] text-slate-500 mt-0.5">Ще не завантажено</div>
+                      <div class="flex flex-wrap gap-1.5 mt-2">
+                        <button id="uploadActivePhotoBtn" class="px-2.5 py-1 rounded-md bg-white border border-slate-300 hover:bg-viber-50 hover:border-viber-300 text-slate-700 text-[11px] font-semibold transition flex items-center gap-1">
+                          <i data-lucide="upload" class="w-3 h-3"></i>
+                          <span>Завантажити</span>
+                        </button>
+                        <button id="viewActivePhotoBtn" class="hidden px-2.5 py-1 rounded-md bg-viber-50 text-viber-700 hover:bg-viber-100 text-[11px] font-semibold transition">
+                          Відкрити
+                        </button>
+                        <button id="deleteActivePhotoBtn" class="hidden px-2 py-1 rounded-md text-rose-600 hover:bg-rose-50 text-[11px] font-medium transition">
+                          Видалити
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Quick Statuses -->
+                <div class="flex flex-wrap gap-1.5 pt-1">
+                  <button data-quick-status="sent" class="px-3 py-1.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 text-xs font-medium hover:bg-amber-100 transition">
+                    Відправлено
+                  </button>
+                  <button data-quick-status="no_viber" class="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-xs font-medium hover:bg-rose-100 transition">
+                    Немає Viber
+                  </button>
+                  <button data-quick-status="pending" class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 text-xs font-medium hover:bg-slate-50 transition">
+                    Повернути в чергу
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Side Queue Preview -->
+        <aside class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="p-3.5 border-b border-slate-100 flex items-center justify-between gap-2">
+            <h3 class="text-sm font-bold text-slate-800">Найближчі у черзі</h3>
+            <select id="queueFilterSelect" class="text-xs rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-slate-700">
+              <option value="pending">Лише очікують</option>
+              <option value="all">Усі записи</option>
+              <option value="sent">Відправлено</option>
+              <option value="no_viber">Немає Viber</option>
+            </select>
+          </div>
+          <div id="miniQueueList" class="divide-y divide-slate-100 max-h-[460px] overflow-y-auto"></div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- TAB 2: GLOBAL SEARCH & LATE READINGS -->
+    <section id="tab-search" class="tab-panel hidden fade-in space-y-4">
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-3">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Глобальний пошук по ВСІХ списках і внесення запізнілих показників</h2>
+            <p class="text-xs text-slate-500 mt-0.5">
+              Введіть номер телефону (навіть останні 4 цифри, наприклад <code class="px-1 py-0.5 rounded bg-slate-100">6531</code>), ПІБ або особовий рахунок — програма миттєво знайде людину в поточному та всіх архівних списках.
+            </p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+          <div class="relative flex-1 min-w-[220px]">
+            <i data-lucide="phone" class="w-4 h-4 text-viber-500 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+            <input id="globalSearchInput" type="text" placeholder="Введіть номер телефону (066... або останні цифри), ПІБ чи о/р..." class="w-full pl-10 pr-9 py-2.5 rounded-xl border border-slate-300 text-sm" />
+            <button id="clearGlobalSearchBtn" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700" title="Очистити">
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          </div>
+          <select id="globalSearchMode" class="rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white text-slate-700 font-medium">
+            <option value="all">Усі записи</option>
+            <option value="missing">Без показника (ще не здали)</option>
+            <option value="late">Лише здані із запізненням</option>
+            <option value="with_photo">Лише з фото лічильника</option>
+            <option value="not_in_db">Готові до внесення в базу</option>
+          </select>
+        </div>
+
+        <div id="globalSearchStats" class="text-xs text-slate-500"></div>
+      </div>
+
+      <div id="globalSearchResults" class="space-y-3"></div>
+    </section>
+
+    <!-- TAB 3: FULL LIST -->
+    <section id="tab-list" class="tab-panel hidden fade-in space-y-4">
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[220px]">
+          <div class="relative flex-1 min-w-[180px]">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+            <input id="listSearchInput" type="text" placeholder="Пошук за ПІБ, о/р, вулицею, номером..." class="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 text-sm" />
+          </div>
+          <select id="listStatusFilter" class="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white text-slate-700">
+            <option value="all">Усі статуси</option>
+            <option value="pending">Очікують</option>
+            <option value="sent">Відправлено</option>
+            <option value="done">Отримано показник</option>
+            <option value="late">Із запізненням</option>
+            <option value="not_in_db">Не внесено в базу</option>
+            <option value="no_viber">Немає Viber</option>
+          </select>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="addSubscriberBtn" class="px-3.5 py-2 rounded-lg bg-viber-500 hover:bg-viber-600 text-white text-xs font-semibold flex items-center gap-1.5 transition">
+            <i data-lucide="user-plus" class="w-4 h-4"></i>
+            <span>Додати</span>
+          </button>
+          <button id="openReportModalBtn" class="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5 transition">
+            <i data-lucide="file-text" class="w-4 h-4"></i>
+            <span>Звіт із фото</span>
+          </button>
+          <button id="exportCsvBtn" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 transition">
+            <i data-lucide="download" class="w-4 h-4"></i>
+            <span>Експорт CSV</span>
+          </button>
+          <button id="clearAllBtn" class="px-3.5 py-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold flex items-center gap-1.5 transition">
+            <i data-lucide="trash-2" class="w-4 h-4"></i>
+            <span>Очистити</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500 font-semibold">
+              <tr>
+                <th class="px-3.5 py-3">Особ. рах.</th>
+                <th class="px-3.5 py-3">ПІБ</th>
+                <th class="px-3.5 py-3">Адреса</th>
+                <th class="px-3.5 py-3">Телефони</th>
+                <th class="px-3.5 py-3">Показник</th>
+                <th class="px-3.5 py-3">Фото</th>
+                <th class="px-3.5 py-3">Статус</th>
+                <th class="px-3.5 py-3 text-center">В базу</th>
+                <th class="px-3.5 py-3 text-right">Дії</th>
+              </tr>
+            </thead>
+            <tbody id="fullListBody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+        <div id="emptyListNotice" class="hidden p-8 text-center text-sm text-slate-500">
+          Записів не знайдено.
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: IMPORT -->
+    <section id="tab-import" class="tab-panel hidden fade-in space-y-4">
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Імпорт списку абонентів</h2>
+            <p class="text-sm text-slate-500 mt-0.5">
+              Скопіюйте рядки прямо з Excel/Google Таблиць або завантажте CSV-файл. Формат колонок як у вашому бланку:
+              <span class="font-medium text-slate-700">Особ. рах. | ПІБ | Насел. пункт | Вулиця | Буд | Кв | Телефон</span>
+            </p>
+          </div>
+          <button id="loadDemoBtn" class="px-3 py-1.5 rounded-lg border border-viber-200 bg-viber-50 text-viber-700 text-xs font-semibold hover:bg-viber-100 transition">
+            Завантажити приклад (3 рядки)
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1.5">Куди зберегти імпортовані рядки:</label>
+            <div class="flex flex-col gap-1.5 text-xs text-slate-700">
+              <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                <input type="radio" name="importMode" value="new_list" checked class="accent-viber-500" />
+                <span><strong>Створити новий окремий список</strong> (рекомендовано)</span>
+              </label>
+              <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                <input type="radio" name="importMode" value="append" class="accent-viber-500" />
+                <span>Додати до поточного списку</span>
+              </label>
+              <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                <input type="radio" name="importMode" value="replace" class="accent-viber-500" />
+                <span>Замінити поточний список</span>
+              </label>
+            </div>
+          </div>
+          <div id="newListNameWrap">
+            <label for="newImportListName" class="block text-xs font-semibold text-slate-700 mb-1.5">Назва нового списку:</label>
+            <input id="newImportListName" type="text" placeholder="напр. Лужани — І. Франка (Грудень 2026)" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3">
+          <label class="cursor-pointer inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition">
+            <i data-lucide="upload" class="w-4 h-4"></i>
+            <span>Обрати CSV / TXT файл</span>
+            <input id="csvFileInput" type="file" accept=".csv,.txt,.tsv" class="hidden" />
+          </label>
+        </div>
+
+        <div>
+          <label for="importTextarea" class="block text-xs font-semibold text-slate-600 mb-1.5">Або вставте текст списку сюди (кожен абонент з нового рядка):</label>
+          <textarea id="importTextarea" rows="6" placeholder="1600000001;Іваненко Марія Петрівна;Лужани;Івана Франка;12;;0990001122,0500003344" class="w-full rounded-xl border border-slate-300 p-3 text-xs font-mono leading-relaxed"></textarea>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="parsePreviewBtn" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-semibold transition">
+            Перевірити розпізнавання
+          </button>
+          <button id="confirmImportBtn" class="px-4 py-2 rounded-xl bg-viber-500 hover:bg-viber-600 text-white text-sm font-semibold transition disabled:opacity-40" disabled>
+            Імпортувати (<span id="importReadyCount">0</span>)
+          </button>
+        </div>
+
+        <div id="importPreviewBox" class="hidden border border-slate-200 rounded-xl overflow-hidden">
+          <div class="bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-600 border-b border-slate-200">
+            Попередній перегляд розпізнаних рядків
+          </div>
+          <div class="overflow-x-auto max-h-60 overflow-y-auto">
+            <table class="w-full text-xs text-left">
+              <thead class="bg-slate-50 text-slate-500 border-b border-slate-100">
+                <tr>
+                  <th class="px-3 py-2">О/р</th>
+                  <th class="px-3 py-2">ПІБ</th>
+                  <th class="px-3 py-2">Адреса</th>
+                  <th class="px-3 py-2">Нормалізовані номери</th>
+                </tr>
+              </thead>
+              <tbody id="importPreviewBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: TEMPLATES & SETTINGS -->
+    <section id="tab-templates" class="tab-panel hidden fade-in grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+      <div class="lg:col-span-2 space-y-4">
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Шаблони повідомлень (авто-ротація)</h2>
+              <p class="text-xs text-slate-500 mt-0.5">Програма чергує активні шаблони, щоб кожне повідомлення відрізнялося від попереднього.</p>
+            </div>
+            <button id="addTemplateBtn" class="px-3 py-1.5 rounded-lg bg-viber-500 hover:bg-viber-600 text-white text-xs font-semibold flex items-center gap-1 transition">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+              <span>Додати</span>
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span class="text-slate-500 font-medium mr-1">Підстановки:</span>
+            <code class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">{ім_я}</code>
+            <code class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">{піб}</code>
+            <code class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">{рахунок}</code>
+            <code class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">{село}</code>
+            <code class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">{вулиця}</code>
+            <code class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">{будинок}</code>
+            <code class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">{дата}</code>
+            <code class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">{підпис}</code>
+          </div>
+
+          <div id="templatesContainer" class="space-y-3"></div>
+        </div>
+      </div>
+
+      <div class="space-y-4">
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-3.5">
+          <h3 class="text-sm font-bold text-slate-900">Налаштування антиспаму</h3>
+          <div>
+            <label for="settingSender" class="block text-xs font-medium text-slate-600 mb-1">Ваш підпис / хто ви ({підпис})</label>
+            <input id="settingSender" type="text" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label for="settingDeadline" class="block text-xs font-medium text-slate-600 mb-1">Термін здачі ({дата})</label>
+            <input id="settingDeadline" type="text" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label for="settingHourlyLimit" class="block text-xs font-medium text-slate-600 mb-1">Ліміт / год</label>
+              <input id="settingHourlyLimit" type="number" min="3" max="50" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label for="settingCooldown" class="block text-xs font-medium text-slate-600 mb-1">Пауза (сек)</label>
+              <input id="settingCooldown" type="number" min="0" max="300" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+          </div>
+          <button id="saveSettingsBtn" class="w-full py-2.5 rounded-xl bg-viber-500 hover:bg-viber-600 text-white text-sm font-semibold transition">
+            Зберегти налаштування
+          </button>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-3">
+          <div class="flex items-start gap-2.5">
+            <div class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+              <i data-lucide="hard-drive-download" class="w-4 h-4"></i>
+            </div>
+            <div>
+              <h3 class="text-sm font-bold text-slate-900">Резервна копія (JSON)</h3>
+              <p class="text-[11px] text-slate-500 mt-0.5">Перенесення ВСІХ списків, показників, шаблонів, налаштувань та фото між ПК, Android та iPhone.</p>
+            </div>
+          </div>
+          <label class="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+            <input id="backupIncludePhotos" type="checkbox" checked class="accent-emerald-600 rounded" />
+            <span>Включити фото лічильників у файл копії</span>
+          </label>
+          <div class="grid grid-cols-1 gap-2">
+            <button id="exportBackupBtn" class="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition flex items-center justify-center gap-2">
+              <i data-lucide="download" class="w-4 h-4"></i>
+              <span>Зберегти повну копію (JSON)</span>
+            </button>
+            <button id="importBackupBtn" class="w-full py-2.5 px-3 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-semibold transition flex items-center justify-center gap-2">
+              <i data-lucide="upload" class="w-4 h-4"></i>
+              <span>Відновити з файлу JSON</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="bg-viber-50 border border-viber-200 rounded-2xl p-4 space-y-2 text-xs text-slate-700">
+          <div class="font-bold text-viber-700 flex items-center gap-1.5">
+            <i data-lucide="shield" class="w-4 h-4"></i>
+            <span>Як працювати з фото та запізненнями</span>
+          </div>
+          <ul class="space-y-1.5 list-disc pl-4">
+            <li>Усі завантажені фото автоматично стискаються і зберігаються у <strong>сховищі браузера (IndexedDB)</strong> — вміщуються сотні знімків.</li>
+            <li>Для нового місяця натисніть шестірню біля списку зверху → <strong>«На новий місяць»</strong>: старий список лишиться в архіві з усіма фото, а новий почнеться чистим.</li>
+            <li>Коли хтось скидає показник із запізненням, відкрийте <strong>«Пошук / Запізнілі»</strong> і введіть останні цифри номера телефону.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Manage Lists Modal -->
+  <div id="listsModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-lg w-full p-5 space-y-4 max-h-[90vh] flex flex-col">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900">Ваші списки та архів</h3>
+          <p class="text-xs text-slate-500">Кожен список зберігається окремо разом зі статусами та фото</p>
+        </div>
+        <button data-close-modal="listsModal" class="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="flex gap-2">
+        <input id="createListNameInput" type="text" placeholder="Новий список (напр. Шевченка — Січень)" class="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+        <button id="createEmptyListBtn" class="px-3.5 py-2 rounded-lg bg-viber-500 hover:bg-viber-600 text-white text-xs font-semibold whitespace-nowrap">
+          + Створити
+        </button>
+      </div>
+
+      <div id="listsModalItems" class="space-y-2 overflow-y-auto flex-1 pr-1"></div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+        <div class="flex items-center gap-1.5">
+          <button id="modalExportBackupBtn" class="px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 text-xs font-semibold flex items-center gap-1 transition">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            <span>Копія JSON</span>
+          </button>
+          <button id="modalImportBackupBtn" class="px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 hover:bg-slate-200 text-xs font-semibold flex items-center gap-1 transition">
+            <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+            <span>Відновити</span>
+          </button>
+        </div>
+        <button data-close-modal="listsModal" class="px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50">Закрити</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Subscriber Modal -->
+  <div id="addModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">Додати абонента у поточний список</h3>
+        <button data-close-modal="addModal" class="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">ПІБ *</label>
+          <input id="modalName" type="text" placeholder="напр. Коваленко Олена Іванівна" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Особовий рахунок</label>
+            <input id="modalAccount" type="text" placeholder="1600000001" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Населений пункт</label>
+            <input id="modalVillage" type="text" value="Лужани" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <div class="col-span-2">
+            <label class="block text-xs font-medium text-slate-600 mb-1">Вулиця</label>
+            <input id="modalStreet" type="text" placeholder="Івана Франка" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Буд / Кв</label>
+            <input id="modalHouse" type="text" placeholder="12" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">Телефони (через кому, якщо кілька) *</label>
+          <input id="modalPhones" type="text" placeholder="0990001122, 0500003344" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button data-close-modal="addModal" class="px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50">Скасувати</button>
+        <button id="saveNewSubBtn" class="px-4 py-2 rounded-lg bg-viber-500 hover:bg-viber-600 text-white text-sm font-semibold">Додати</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Photo Lightbox Modal -->
+  <div id="photoModal" class="hidden fixed inset-0 z-50 bg-slate-900/80 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full overflow-hidden flex flex-col max-h-[92vh]">
+      <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <h3 id="photoModalTitle" class="text-sm font-bold text-slate-900 truncate">Фото лічильника</h3>
+          <p id="photoModalMeta" class="text-xs text-slate-500 truncate"></p>
+        </div>
+        <button data-close-modal="photoModal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="bg-slate-950 flex-1 flex items-center justify-center overflow-auto p-3 min-h-[260px]">
+        <img id="photoModalImg" src="" alt="Фото лічильника" class="max-w-full max-h-[65vh] object-contain rounded-lg" />
+      </div>
+      <div class="px-4 py-3 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+        <span id="photoModalReading" class="text-xs font-semibold text-emerald-700"></span>
+        <div class="flex items-center gap-2">
+          <button id="photoModalDownloadBtn" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1 transition">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            <span>Скачати (.jpg)</span>
+          </button>
+          <button id="photoModalReplaceBtn" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100">
+            Замінити фото
+          </button>
+          <button id="photoModalDeleteBtn" class="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-xs font-semibold text-rose-700 hover:bg-rose-100">
+            Видалити фото
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirm Clear Modal -->
+  <div id="confirmClearModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-5 space-y-4">
+      <h3 class="text-base font-bold text-slate-900">Очистити поточний список?</h3>
+      <p class="text-sm text-slate-600">Усі абоненти поточного списку будуть видалені. Інші архівні списки залишаться незмінними.</p>
+      <div class="flex justify-end gap-2">
+        <button data-close-modal="confirmClearModal" class="px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50">Скасувати</button>
+        <button id="confirmClearYesBtn" class="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold">Так, очистити</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirm Delete List Modal -->
+  <div id="confirmDeleteListModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-5 space-y-4">
+      <h3 class="text-base font-bold text-slate-900">Видалити весь список?</h3>
+      <p id="confirmDeleteListText" class="text-sm text-slate-600">Цю дію неможливо скасувати.</p>
+      <div class="flex justify-end gap-2">
+        <button data-close-modal="confirmDeleteListModal" class="px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50">Скасувати</button>
+        <button id="confirmDeleteListYesBtn" class="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold">Видалити</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Restore Backup Modal -->
+  <div id="restoreBackupModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">Відновлення з резервної копії</h3>
+        <button data-close-modal="restoreBackupModal" class="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div id="restoreBackupSummary" class="text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1"></div>
+      <p class="text-xs text-slate-500">Оберіть, як імпортувати дані з файлу:</p>
+      <div class="grid grid-cols-1 gap-2">
+        <button id="restoreReplaceBtn" class="w-full py-2.5 px-3 rounded-xl bg-viber-500 hover:bg-viber-600 text-white text-sm font-semibold transition">
+          Замінити все (повне відновлення)
+        </button>
+        <button id="restoreMergeBtn" class="w-full py-2.5 px-3 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-sm font-semibold transition">
+          Додати списки з копії до поточних
+        </button>
+        <button data-close-modal="restoreBackupModal" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-slate-700 text-xs font-medium hover:bg-slate-50 transition">
+          Скасувати
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Report Generator Modal -->
+  <div id="reportModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900">Звіт із фото для керівництва / бази</h3>
+          <p class="text-xs text-slate-500">Кожен абонент окремою карткою з фото прямо під ним</p>
+        </div>
+        <button data-close-modal="reportModal" class="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="space-y-2 text-xs text-slate-700">
+        <div class="font-semibold text-slate-800">Кого включити у звіт:</div>
+        <label class="flex items-center gap-2 cursor-pointer">
+          <input type="radio" name="reportScope" value="submitted" checked class="accent-indigo-600" />
+          <span>Лише з показником або фото (найкраще для звітності)</span>
+        </label>
+        <label class="flex items-center gap-2 cursor-pointer">
+          <input type="radio" name="reportScope" value="not_in_db" class="accent-indigo-600" />
+          <span>Лише ще <strong>не внесені в базу</strong></span>
+        </label>
+        <label class="flex items-center gap-2 cursor-pointer">
+          <input type="radio" name="reportScope" value="late" class="accent-indigo-600" />
+          <span>Лише здані із запізненням</span>
+        </label>
+        <label class="flex items-center gap-2 cursor-pointer">
+          <input type="radio" name="reportScope" value="all" class="accent-indigo-600" />
+          <span>Усі абоненти поточного списку</span>
+        </label>
+      </div>
+
+      <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-3 text-xs text-indigo-900 space-y-1">
+        <div>Файл <strong>.html</strong> відкривається на будь-якому ПК чи телефоні без інтернету.</div>
+        <div>Всередині є кнопки <strong>«Копіювати о/р»</strong>, <strong>«Копіювати показник»</strong> та <strong>«Друк / Зберегти як PDF»</strong>.</div>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-1">
+        <button data-close-modal="reportModal" class="px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50">Скасувати</button>
+        <button id="downloadReportHtmlBtn" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold flex items-center gap-1.5">
+          <i data-lucide="file-down" class="w-4 h-4"></i>
+          <span>Зберегти звіт</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-medium shadow-lg flex items-center gap-2 max-w-[92vw]">
+    <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+    <span id="toastText">Готово</span>
+  </div>
+
+  <script>
+    const STORAGE_KEY_V2 = 'viber_controller_helper_v2';
+    const STORAGE_KEY_V1 = 'viber_controller_helper_v1';
+    const IDB_NAME = 'viber_controller_photos_db';
+    const IDB_STORE = 'photos';
+
+    const DEFAULT_TEMPLATES = [
+      {
+        id: 'tpl_1',
+        name: 'Ввічливий основний',
+        active: true,
+        text: 'Добрий день, {ім_я}! Це {підпис} по с. {село}. Прошу надати актуальний показник лічильника (о/р {рахунок}, вул. {вулиця}, {будинок}) — напишіть цифри та надішліть, будь ласка, фото лічильника у відповідь. Дякую!'
+      },
+      {
+        id: 'tpl_2',
+        name: 'Короткий (інша структура)',
+        active: true,
+        text: 'Вітаю! Звертаюся щодо лічильника за адресою: {село}, вул. {вулиця}, {будинок} (особовий рахунок {рахунок}). {ім_я}, скиньте, будь ласка, до {дата} показник і фото циферблата. Щоб не губилися, можете зберегти мій номер.'
+      },
+      {
+        id: 'tpl_3',
+        name: 'Нагадування',
+        active: true,
+        text: '{ім_я}, доброго дня! Нагадую про передачу показників по вул. {вулиця}, {будинок}. Будь ласка, надішліть свіже фото лічильника та цифри до {дата}. Якщо вже передали — просто проігноруйте це повідомлення. Дякую за співпрацю!'
+      },
+      {
+        id: 'tpl_4',
+        name: 'Максимально простий',
+        active: true,
+        text: 'Доброго дня, {ім_я}. Турбує {підпис}. Потрібен показник і фото лічильника за адресою: вул. {вулиця}, {будинок} (о/р {рахунок}). Зручно скинути прямо сюди у Viber. Гарного дня!'
+      }
+    ];
+
+    const DEMO_ROWS = [
+      {
+        "id": "luzh_001",
+        "account": "1600093383",
+        "name": "Одовійчук Наталія Іванівна",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "1",
+        "apt": "",
+        "phones": [
+          "+380667256531"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_002",
+        "account": "1600000277",
+        "name": "Демчак Сідонія Степанівна",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "10",
+        "apt": "",
+        "phones": [
+          "+380997264145",
+          "+380508691772"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_003",
+        "account": "1600093375",
+        "name": "Гоменюк Богдан Сидорович",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "11",
+        "apt": "",
+        "phones": [
+          "+380502616854",
+          "+380509368670"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_004",
+        "account": "1600092925",
+        "name": "Левицька Ольга Іванівна",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "12",
+        "apt": "",
+        "phones": [
+          "+380505372795"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_005",
+        "account": "1600087531",
+        "name": "Гатрич Степанія Миколаївна",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "13",
+        "apt": "",
+        "phones": [
+          "+380502012610",
+          "+380505194686"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_006",
+        "account": "1600093457",
+        "name": "Гарматюк Марія Дмитрівна",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "16",
+        "apt": "",
+        "phones": [
+          "+380505602370"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_007",
+        "account": "1600085169",
+        "name": "Медвідь Марія Георгіївна",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "17",
+        "apt": "",
+        "phones": [
+          "+380509526172",
+          "+380666453466",
+          "+380995037006"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_008",
+        "account": "1600088109",
+        "name": "Михайлюк Василина Миколаївна",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "18",
+        "apt": "",
+        "phones": [
+          "+380966385824",
+          "+380502628953"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_009",
+        "account": "1600093456",
+        "name": "Блисько Людмила Георгіївна",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "2",
+        "apt": "",
+        "phones": [
+          "+380952022994"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_010",
+        "account": "1600084290",
+        "name": "Цопа Володимир Милузійович",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "2/а",
+        "apt": "",
+        "phones": [
+          "+380505139850",
+          "+380508614703"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_011",
+        "account": "1600058934",
+        "name": "Дороган Інна Григорівна",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "2/б",
+        "apt": "",
+        "phones": [
+          "+380955834991"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_012",
+        "account": "1600091695",
+        "name": "Михайлюк Вікторія Миколаївна",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "20",
+        "apt": "",
+        "phones": [
+          "+380506701962",
+          "+380990767288"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_013",
+        "account": "1600090767",
+        "name": "Бучацька Валерія Валеріївна",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "21",
+        "apt": "",
+        "phones": [
+          "+380506762846"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_014",
+        "account": "1600091646",
+        "name": "Колісник Віктор Олексійович",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "22",
+        "apt": "",
+        "phones": [
+          "+380506785265"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_015",
+        "account": "1600088061",
+        "name": "Стовбик Вікторія Германівна",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "23",
+        "apt": "",
+        "phones": [
+          "+380665911018",
+          "+380958053766"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_016",
+        "account": "1600093471",
+        "name": "Онуфрійчук Марія Василівна",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "24",
+        "apt": "",
+        "phones": [
+          "+380958329603"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_017",
+        "account": "1600093473",
+        "name": "Клепач Вікторія Констянтинівна",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "26",
+        "apt": "",
+        "phones": [
+          "+380502071492"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_018",
+        "account": "1600087504",
+        "name": "Гожда Микола Дмитрович",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "27",
+        "apt": "",
+        "phones": [
+          "+380664401405",
+          "+380993989461",
+          "+380954611906"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_019",
+        "account": "1600093480",
+        "name": "Петруник Марія Корніївна",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "28",
+        "apt": "",
+        "phones": [
+          "+380953686037",
+          "+380997272729",
+          "+380999220722"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_020",
+        "account": "1600091724",
+        "name": "Гринюк Володимир Ілліч",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "29",
+        "apt": "",
+        "phones": [
+          "+380997278911"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_021",
+        "account": "1600093344",
+        "name": "Іщенко Марія Дмитрівна",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "3",
+        "apt": "",
+        "phones": [
+          "+380502956019",
+          "+380955228095"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_022",
+        "account": "1600089127",
+        "name": "Будз Петро Іванович",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "30",
+        "apt": "",
+        "phones": [
+          "+380997113106"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_023",
+        "account": "1600085477",
+        "name": "Пастернак Ірина Іллівна",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "31",
+        "apt": "",
+        "phones": [
+          "+380660878357"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_024",
+        "account": "1600087530",
+        "name": "Гаврищук Денис Миколайович",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "31/а",
+        "apt": "",
+        "phones": [
+          "+380509090985",
+          "+380661090237"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_025",
+        "account": "1600090288",
+        "name": "Лакуста Валентина Дмитрівна",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "32",
+        "apt": "",
+        "phones": [
+          "+380992222272",
+          "+380505529188",
+          "+380992222942"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_026",
+        "account": "1600088968",
+        "name": "Шешур Марина Михайлівна",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "33",
+        "apt": "",
+        "phones": [
+          "+380981728890",
+          "+380955519854"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_027",
+        "account": "1600019646",
+        "name": "Гараміта Ольга Корніївна",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "33/А",
+        "apt": "",
+        "phones": [
+          "+380981728890",
+          "+380955519854"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_028",
+        "account": "1600091422",
+        "name": "Завадюк Денис Степанович",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "34",
+        "apt": "",
+        "phones": [
+          "+380665325968"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_029",
+        "account": "1600084378",
+        "name": "Гунько Людмила Олексіївна",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "35",
+        "apt": "",
+        "phones": [
+          "+380954265592",
+          "+380954265522"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_030",
+        "account": "1600040925",
+        "name": "Архіп Іван Георгійович",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "35/а",
+        "apt": "",
+        "phones": [
+          "+380997289390",
+          "+380955772782"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_031",
+        "account": "1600059463",
+        "name": "Малайко Маряна Вікторівна",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "36",
+        "apt": "",
+        "phones": [
+          "+380501747756"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_032",
+        "account": "1600087874",
+        "name": "Скакун Марія Корніївна",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "37",
+        "apt": "",
+        "phones": [
+          "+380958382624"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_033",
+        "account": "1600022034",
+        "name": "Іванов Вячислав Іванович",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "39",
+        "apt": "",
+        "phones": [
+          "+380506419127"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_034",
+        "account": "1600086774",
+        "name": "Гаврищук Сергій Денисович",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "4",
+        "apt": "",
+        "phones": [
+          "+380661090237",
+          "+380959475019"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_035",
+        "account": "1600093372",
+        "name": "Кулька Аделя Сільвестрівна",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "41",
+        "apt": "",
+        "phones": [
+          "+380953948347",
+          "+380953948349"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_036",
+        "account": "1600084460",
+        "name": "Тищук Василина Петрівна",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "42",
+        "apt": "",
+        "phones": [
+          "+380506621207"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_037",
+        "account": "1600087444",
+        "name": "Богайчук Онисія Корніївна",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "44",
+        "apt": "",
+        "phones": [
+          "+380500390453",
+          "+380954864108"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_038",
+        "account": "1600086120",
+        "name": "Руснак Григорій Євгенович",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "46",
+        "apt": "",
+        "phones": [
+          "+380501582759"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_039",
+        "account": "1600083035",
+        "name": "Мегера Єлизавета Василівна",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "47",
+        "apt": "",
+        "phones": [
+          "+380979727210"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_040",
+        "account": "1600091698",
+        "name": "Багрій Денис Юрійович",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "48",
+        "apt": "",
+        "phones": [
+          "+380666489154"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_041",
+        "account": "1600093475",
+        "name": "Туркевич Ніна Іванівна",
+        "village": "Лужани",
+        "street": "Івана Франка",
+        "house": "49",
+        "apt": "",
+        "phones": [
+          "+380660048674",
+          "+380508372397"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_042",
+        "account": "1600092939",
+        "name": "Войтко Антон Васильович",
+        "village": "Лужани",
+        "street": "Європейська",
+        "house": "20",
+        "apt": "9",
+        "phones": [
+          "+380668435856"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_043",
+        "account": "1600092973",
+        "name": "Чечкалюк Євгеній Іванович",
+        "village": "Лужани",
+        "street": "Європейська",
+        "house": "20",
+        "apt": "10",
+        "phones": [],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_044",
+        "account": "1600092935",
+        "name": "Андріїшин Роман Іванович",
+        "village": "Лужани",
+        "street": "Європейська",
+        "house": "20",
+        "apt": "11",
+        "phones": [
+          "+380990271367"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_045",
+        "account": "1600092927",
+        "name": "Чечель Володимир Якович",
+        "village": "Лужани",
+        "street": "Європейська",
+        "house": "20",
+        "apt": "12",
+        "phones": [
+          "+380503749707",
+          "+380503749710"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_046",
+        "account": "1600088709",
+        "name": "Гапей Анатолій Васильович",
+        "village": "Лужани",
+        "street": "Європейська",
+        "house": "22",
+        "apt": "1",
+        "phones": [
+          "+380501756524"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_047",
+        "account": "1600060925",
+        "name": "Стрепньова Альона Володимирівна",
+        "village": "Лужани",
+        "street": "Європейська",
+        "house": "22",
+        "apt": "2",
+        "phones": [],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_048",
+        "account": "1600060585",
+        "name": "Поліщук Орися Василівна",
+        "village": "Лужани",
+        "street": "Європейська",
+        "house": "22",
+        "apt": "3",
+        "phones": [
+          "+380667654076"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_049",
+        "account": "1600087423",
+        "name": "Тарновецький Василь Васильович",
+        "village": "Лужани",
+        "street": "Європейська",
+        "house": "22",
+        "apt": "4",
+        "phones": [
+          "+380662076197"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_050",
+        "account": "1600088590",
+        "name": "Іванова Люба Тимофіївна",
+        "village": "Лужани",
+        "street": "Європейська",
+        "house": "22",
+        "apt": "6",
+        "phones": [
+          "+380957212349",
+          "+380975965395",
+          "+380502026338"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_051",
+        "account": "1600089097",
+        "name": "Корєнєва Олена Миколаївна",
+        "village": "Лужани",
+        "street": "Європейська",
+        "house": "22",
+        "apt": "7",
+        "phones": [],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_052",
+        "account": "1600092912",
+        "name": "Колодзейська Мілінтіна Іванівна",
+        "village": "Лужани",
+        "street": "Європейська",
+        "house": "22",
+        "apt": "8",
+        "phones": [
+          "+380665784682",
+          "+380995575187"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_053",
+        "account": "1600092942",
+        "name": "Рехлов Ігор Юрійович",
+        "village": "Лужани",
+        "street": "Європейська",
+        "house": "22",
+        "apt": "9",
+        "phones": [
+          "+380505064673",
+          "+380507607628"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_054",
+        "account": "1600089239",
+        "name": "Вовчук Мирослав Михайлович",
+        "village": "Лужани",
+        "street": "Європейська",
+        "house": "22",
+        "apt": "10",
+        "phones": [
+          "+380505128862",
+          "+380502745661"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_055",
+        "account": "1600092970",
+        "name": "Сорока Галина Рафаїлівна",
+        "village": "Лужани",
+        "street": "Європейська",
+        "house": "22",
+        "apt": "11",
+        "phones": [
+          "+380997340852"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_056",
+        "account": "1600087811",
+        "name": "Пентескул Лідія Сільвестрівна",
+        "village": "Лужани",
+        "street": "Європейська",
+        "house": "22",
+        "apt": "12",
+        "phones": [
+          "+380505068218"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_057",
+        "account": "1600087554",
+        "name": "Максимюк Наталія Іванівна",
+        "village": "Лужани",
+        "street": "Європейська",
+        "house": "23",
+        "apt": "",
+        "phones": [
+          "+380509427858"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_058",
+        "account": "1600082797",
+        "name": "Жезномірський Сільвестр Миколайович",
+        "village": "Лужани",
+        "street": "Європейська",
+        "house": "24",
+        "apt": "",
+        "phones": [
+          "+380505868588",
+          "+380507256853"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_059",
+        "account": "1600054536",
+        "name": "Жезномірський Микола Сільвестрович",
+        "village": "Лужани",
+        "street": "Європейська",
+        "house": "24",
+        "apt": "",
+        "phones": [
+          "+380507256853",
+          "+380505868588"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_060",
+        "account": "1600089007",
+        "name": "Шапка Віктор Петрович",
+        "village": "Лужани",
+        "street": "Європейська",
+        "house": "25",
+        "apt": "",
+        "phones": [
+          "+380508844379"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_061",
+        "account": "1600093255",
+        "name": "Стаднійчук Альона Степанівна",
+        "village": "Лужани",
+        "street": "Європейська",
+        "house": "25",
+        "apt": "",
+        "phones": [
+          "+380992770677"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_062",
+        "account": "1600084084",
+        "name": "Башак Василь Іванович",
+        "village": "Лужани",
+        "street": "Європейська",
+        "house": "26",
+        "apt": "",
+        "phones": [
+          "+380958620776"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_063",
+        "account": "1600093053",
+        "name": "Олійник Марія Михайлівна",
+        "village": "Лужани",
+        "street": "Європейська",
+        "house": "27",
+        "apt": "",
+        "phones": [
+          "+380668481831",
+          "+380501518060"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_064",
+        "account": "1600092984",
+        "name": "Гатрич Володимир Іванович",
+        "village": "Лужани",
+        "street": "Європейська",
+        "house": "28",
+        "apt": "",
+        "phones": [
+          "+380505479252",
+          "+380668789975"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_065",
+        "account": "1600089894",
+        "name": "Котик Мирослав Іванович",
+        "village": "Лужани",
+        "street": "Європейська",
+        "house": "29",
+        "apt": "",
+        "phones": [
+          "+380502492129",
+          "+380954654754"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_066",
+        "account": "1600092975",
+        "name": "Трубачова Оксана Мірчивна",
+        "village": "Лужани",
+        "street": "Європейська",
+        "house": "30",
+        "apt": "",
+        "phones": [
+          "+380502411470"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_067",
+        "account": "1600014511",
+        "name": "Шилепницький Іван Орестович",
+        "village": "Лужани",
+        "street": "Європейська",
+        "house": "30",
+        "apt": "",
+        "phones": [
+          "+380505227501",
+          "+380505070999"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_068",
+        "account": "1600017201",
+        "name": "Гамаль Богдан Романович",
+        "village": "Лужани",
+        "street": "Європейська",
+        "house": "30",
+        "apt": "",
+        "phones": [
+          "+380506705881"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      },
+      {
+        "id": "luzh_069",
+        "account": "1600093037",
+        "name": "Пилипко Галина Миколаївна",
+        "village": "Лужани",
+        "street": "Європейська",
+        "house": "31",
+        "apt": "",
+        "phones": [
+          "+380501670592"
+        ],
+        "selectedPhoneIdx": 0,
+        "status": "pending",
+        "reading": "",
+        "receivedAt": null,
+        "isLate": false,
+        "hasPhoto": false
+      }
+    ];
+
+    const STATUS_META = {
+      pending: { label: 'Очікує', cls: 'bg-viber-100 text-viber-700' },
+      sent: { label: 'Відправлено', cls: 'bg-amber-100 text-amber-800' },
+      done: { label: 'Отримано', cls: 'bg-emerald-100 text-emerald-800' },
+      no_viber: { label: 'Немає Viber', cls: 'bg-rose-100 text-rose-700' }
+    };
+
+    // In-memory photo cache (dataURL) backed by IndexedDB
+    const photoCache = new Map();
+    let idbInstance = null;
+    let pendingPhotoTarget = null; // { listId, subId }
+    let currentLightboxTarget = null; // { listId, subId }
+    let pendingDeleteListId = null;
+    let pendingBackupData = null;
+
+    let state = {
+      lists: [
+        {
+          id: 'list_default',
+          name: 'Лужани — Івана Франка та Європейська',
+          createdAt: Date.now(),
+          subscribers: JSON.parse(JSON.stringify(DEMO_ROWS))
+        }
+      ],
+      activeListId: 'list_default',
+      templates: JSON.parse(JSON.stringify(DEFAULT_TEMPLATES)),
+      settings: {
+        sender: 'контролер',
+        deadline: 'найближчих 2 днів',
+        hourlyLimit: 12,
+        cooldownSec: 40
+      },
+      sendLog: [],
+      activeId: 'demo_1',
+      activeTemplateIdx: 0,
+      cooldownUntil: 0
+    };
+
+    let parsedImportBuffer = [];
+    let cooldownInterval = null;
+    let toastTimeout = null;
+
+    // IndexedDB helpers (for hundreds of compressed meter photos)
+    function initIDB() {
+      return new Promise((resolve) => {
+        try {
+          if (!window.indexedDB) return resolve(null);
+          const req = indexedDB.open(IDB_NAME, 1);
+          req.onupgradeneeded = (e) => {
+            const db = e.target.result;
+            if (!db.objectStoreNames.contains(IDB_STORE)) {
+              db.createObjectStore(IDB_STORE);
+            }
+          };
+          req.onsuccess = (e) => {
+            idbInstance = e.target.result;
+            resolve(idbInstance);
+          };
+          req.onerror = () => resolve(null);
+        } catch (e) {
+          resolve(null);
+        }
+      });
+    }
+
+    function photoKey(listId, subId) {
+      return `${listId}::${subId}`;
+    }
+
+    function savePhotoToStore(listId, subId, dataUrl) {
+      const key = photoKey(listId, subId);
+      photoCache.set(key, dataUrl);
+      if (!idbInstance) return Promise.resolve();
+      return new Promise((resolve) => {
+        try {
+          const tx = idbInstance.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).put(dataUrl, key);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        } catch (e) {
+          resolve();
+        }
+      });
+    }
+
+    function getPhotoFromStore(listId, subId) {
+      const key = photoKey(listId, subId);
+      if (photoCache.has(key)) return Promise.resolve(photoCache.get(key));
+      if (!idbInstance) return Promise.resolve(null);
+      return new Promise((resolve) => {
+        try {
+          const tx = idbInstance.transaction(IDB_STORE, 'readonly');
+          const req = tx.objectStore(IDB_STORE).get(key);
+          req.onsuccess = () => {
+            const val = req.result || null;
+            if (val) photoCache.set(key, val);
+            resolve(val);
+          };
+          req.onerror = () => resolve(null);
+        } catch (e) {
+          resolve(null);
+        }
+      });
+    }
+
+    function deletePhotoFromStore(listId, subId) {
+      const key = photoKey(listId, subId);
+      photoCache.delete(key);
+      if (!idbInstance) return Promise.resolve();
+      return new Promise((resolve) => {
+        try {
+          const tx = idbInstance.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).delete(key);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        } catch (e) {
+          resolve();
+        }
+      });
+    }
+
+    function compressImageFile(file, maxW = 1100, quality = 0.78) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Не вдалося прочитати файл'));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('Некоректне зображення'));
+          img.onload = () => {
+            let w = img.width;
+            let h = img.height;
+            if (w > maxW) {
+              h = Math.round((h * maxW) / w);
+              w = maxW;
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function loadState() {
+      try {
+        const rawV2 = localStorage.getItem(STORAGE_KEY_V2);
+        if (rawV2) {
+          const parsed = JSON.parse(rawV2);
+          if (Array.isArray(parsed.lists) && parsed.lists.length) state.lists = parsed.lists;
+          if (parsed.activeListId) state.activeListId = parsed.activeListId;
+          if (Array.isArray(parsed.templates) && parsed.templates.length) state.templates = parsed.templates;
+          if (parsed.settings) state.settings = Object.assign(state.settings, parsed.settings);
+          if (Array.isArray(parsed.sendLog)) state.sendLog = parsed.sendLog;
+          if (parsed.activeId) state.activeId = parsed.activeId;
+          if (typeof parsed.activeTemplateIdx === 'number') state.activeTemplateIdx = parsed.activeTemplateIdx;
+          ensureActiveList();
+          return;
+        }
+        // Migrate from V1 if exists
+        const rawV1 = localStorage.getItem(STORAGE_KEY_V1);
+        if (rawV1) {
+          const p = JSON.parse(rawV1);
+          if (Array.isArray(p.subscribers) && p.subscribers.length) {
+            state.lists = [{
+              id: 'list_migrated',
+              name: 'Основний список',
+              createdAt: Date.now(),
+              subscribers: p.subscribers.map(s => Object.assign({ receivedAt: null, isLate: false, hasPhoto: false }, s))
+            }];
+            state.activeListId = 'list_migrated';
+          }
+          if (Array.isArray(p.templates) && p.templates.length) state.templates = p.templates;
+          if (p.settings) state.settings = Object.assign(state.settings, p.settings);
+          if (Array.isArray(p.sendLog)) state.sendLog = p.sendLog;
+          if (p.activeId) state.activeId = p.activeId;
+          saveState();
+        }
+      } catch (e) {
+        // ignore storage restrictions
+      }
+      ensureActiveList();
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY_V2, JSON.stringify({
+          lists: state.lists,
+          activeListId: state.activeListId,
+          templates: state.templates,
+          settings: state.settings,
+          sendLog: state.sendLog,
+          activeId: state.activeId,
+          activeTemplateIdx: state.activeTemplateIdx
+        }));
+      } catch (e) {
+        // ignore
+      }
+    }
+
+    function ensureActiveList() {
+      if (!state.lists.length) {
+        state.lists.push({
+          id: 'list_' + Date.now(),
+          name: 'Новий список',
+          createdAt: Date.now(),
+          subscribers: []
+        });
+      }
+      let list = state.lists.find(l => l.id === state.activeListId);
+      if (!list) {
+        list = state.lists[0];
+        state.activeListId = list.id;
+      }
+      return list;
+    }
+
+    function getActiveList() {
+      return ensureActiveList();
+    }
+
+    function getSubscribers() {
+      return getActiveList().subscribers;
+    }
+
+    function findSubscriber(listId, subId) {
+      const list = state.lists.find(l => l.id === listId);
+      if (!list) return null;
+      const sub = list.subscribers.find(s => s.id === subId);
+      return sub ? { list, sub } : null;
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      document.getElementById('toastText').textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => el.classList.add('hidden'), 2700);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function formatDateTime(ts) {
+      if (!ts) return '';
+      const d = new Date(ts);
+      const pad = n => String(n).padStart(2, '0');
+      return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} о ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    function normalizePhone(raw) {
+      if (!raw) return null;
+      const digits = raw.replace(/\D/g, '');
+      if (digits.length === 10 && digits.startsWith('0')) return '+38' + digits;
+      if (digits.length === 9) return '+380' + digits;
+      if (digits.length === 12 && digits.startsWith('380')) return '+' + digits;
+      if (digits.length === 11 && digits.startsWith('80')) return '+3' + digits;
+      if (digits.length >= 10 && digits.length <= 13) return '+' + digits;
+      return null;
+    }
+
+    function splitPhones(raw) {
+      if (!raw) return [];
+      const parts = String(raw).split(/[,;\n/]+|\s{2,}/);
+      const result = [];
+      for (const p of parts) {
+        const norm = normalizePhone(p);
+        if (norm && !result.includes(norm)) result.push(norm);
+      }
+      if (result.length === 0) {
+        const matches = String(raw).match(/(?:\+?38)?0\d{9}/g) || [];
+        for (const m of matches) {
+          const norm = normalizePhone(m);
+          if (norm && !result.includes(norm)) result.push(norm);
+        }
+      }
+      return result;
+    }
+
+    function getShortName(fullName) {
+      const parts = String(fullName || '').trim().split(/\s+/);
+      if (parts.length >= 3) return parts[1] + ' ' + parts[2];
+      if (parts.length === 2) return parts[1];
+      return parts[0] || 'шановний абоненте';
+    }
+
+    function formatAddress(sub) {
+      const parts = [];
+      if (sub.village) parts.push('с. ' + sub.village);
+      if (sub.street) parts.push('вул. ' + sub.street);
+      if (sub.house) parts.push('буд. ' + sub.house);
+      if (sub.apt) parts.push('кв. ' + sub.apt);
+      return parts.join(', ') || 'Адресу не вказано';
+    }
+
+    function getActiveTemplates() {
+      const active = state.templates.filter(t => t.active && t.text.trim());
+      return active.length ? active : state.templates;
+    }
+
+    function buildMessage(sub, tpl) {
+      const text = tpl ? tpl.text : '';
+      return text
+        .replace(/\{ім_я\}/g, getShortName(sub.name))
+        .replace(/\{піб\}/g, sub.name || '')
+        .replace(/\{рахунок\}/g, sub.account || '—')
+        .replace(/\{село\}/g, sub.village || '')
+        .replace(/\{вулиця\}/g, sub.street || '')
+        .replace(/\{будинок\}/g, sub.house ? (sub.apt ? `${sub.house}, кв. ${sub.apt}` : sub.house) : '')
+        .replace(/\{квартира\}/g, sub.apt || '')
+        .replace(/\{дата\}/g, state.settings.deadline || 'найближчим часом')
+        .replace(/\{підпис\}/g, state.settings.sender || 'контролер');
+    }
+
+    function getHourlySentCount() {
+      const hourAgo = Date.now() - 3600 * 1000;
+      state.sendLog = state.sendLog.filter(ts => ts > hourAgo);
+      return state.sendLog.length;
+    }
+
+    function copyToClipboard(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+      }
+      fallbackCopy(text);
+      return Promise.resolve();
+    }
+
+    function fallbackCopy(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      try { document.execCommand('copy'); } catch (e) {}
+      document.body.removeChild(ta);
+    }
+
+    function ensureActiveSubscriber() {
+      const subs = getSubscribers();
+      if (subs.length === 0) {
+        state.activeId = null;
+        return null;
+      }
+      let found = subs.find(s => s.id === state.activeId);
+      if (!found) {
+        found = subs.find(s => s.status === 'pending') || subs[0];
+        state.activeId = found.id;
+      }
+      return found;
+    }
+
+    function switchTab(tabName) {
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.tab === tabName);
+        btn.classList.toggle('text-slate-600', btn.dataset.tab !== tabName);
+      });
+      document.querySelectorAll('.tab-panel').forEach(panel => {
+        panel.classList.toggle('hidden', panel.id !== 'tab-' + tabName);
+      });
+      renderAll();
+    }
+
+    function startCooldown() {
+      const sec = Math.max(0, parseInt(state.settings.cooldownSec, 10) || 0);
+      if (sec <= 0) return;
+      state.cooldownUntil = Date.now() + sec * 1000;
+      clearInterval(cooldownInterval);
+      updateCooldownUI();
+      cooldownInterval = setInterval(updateCooldownUI, 250);
+    }
+
+    function updateCooldownUI() {
+      const banner = document.getElementById('cooldownBanner');
+      const secTotal = Math.max(1, parseInt(state.settings.cooldownSec, 10) || 40);
+      const remainingMs = state.cooldownUntil - Date.now();
+      if (remainingMs <= 0) {
+        banner.classList.add('hidden');
+        clearInterval(cooldownInterval);
+        cooldownInterval = null;
+        return;
+      }
+      banner.classList.remove('hidden');
+      document.getElementById('cooldownSeconds').textContent = Math.ceil(remainingMs / 1000);
+      const pct = Math.max(0, Math.min(100, (remainingMs / (secTotal * 1000)) * 100));
+      document.getElementById('cooldownBar').style.width = pct + '%';
+    }
+
+    function triggerPhotoUpload(listId, subId) {
+      pendingPhotoTarget = { listId, subId };
+      const input = document.getElementById('globalPhotoInput');
+      input.value = '';
+      input.click();
+    }
+
+    async function openPhotoLightbox(listId, subId) {
+      const found = findSubscriber(listId, subId);
+      if (!found) return;
+      const dataUrl = await getPhotoFromStore(listId, subId);
+      if (!dataUrl) {
+        showToast('Фото не знайдено у сховищі браузера');
+        return;
+      }
+      currentLightboxTarget = { listId, subId };
+      document.getElementById('photoModalTitle').textContent = found.sub.name;
+      document.getElementById('photoModalMeta').textContent = `${found.list.name} · ${formatAddress(found.sub)} · о/р ${found.sub.account || '—'}`;
+      document.getElementById('photoModalImg').src = dataUrl;
+      const rdText = found.sub.reading
+        ? `Показник: ${found.sub.reading}${found.sub.isLate ? ' (із запізненням)' : ''}${found.sub.receivedAt ? ' · ' + formatDateTime(found.sub.receivedAt) : ''}`
+        : 'Показник ще не внесено';
+      document.getElementById('photoModalReading').textContent = rdText;
+      document.getElementById('photoModal').classList.remove('hidden');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function renderHeaderListSelect() {
+      const sel = document.getElementById('activeListSelect');
+      sel.innerHTML = state.lists.map(l => `
+        <option value="${escapeHtml(l.id)}" ${l.id === state.activeListId ? 'selected' : ''}>
+          ${escapeHtml(l.name)} (${l.subscribers.length})
+        </option>
+      `).join('');
+    }
+
+    function renderKPIs() {
+      const subs = getSubscribers();
+      const total = subs.length;
+      const pending = subs.filter(s => s.status === 'pending').length;
+      const sent = subs.filter(s => s.status === 'sent').length;
+      const done = subs.filter(s => s.status === 'done').length;
+      const photos = subs.filter(s => s.hasPhoto).length;
+      const hourly = getHourlySentCount();
+      const limit = parseInt(state.settings.hourlyLimit, 10) || 12;
+
+      document.getElementById('kpiTotal').textContent = total;
+      document.getElementById('kpiPending').textContent = pending;
+      document.getElementById('kpiSent').textContent = sent;
+      document.getElementById('kpiDone').textContent = done;
+      document.getElementById('kpiPhotos').textContent = photos;
+      document.getElementById('tabListCount').textContent = total;
+      document.getElementById('hourlyCountTop').textContent = hourly;
+      document.getElementById('hourlyLimitTop').textContent = limit;
+
+      const badge = document.getElementById('headerHourlyBadge');
+      const limitBanner = document.getElementById('hourlyLimitBanner');
+      if (hourly >= limit) {
+        badge.className = 'px-3 py-1.5 rounded-full font-medium bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-1.5';
+        limitBanner.classList.remove('hidden');
+      } else if (hourly >= Math.ceil(limit * 0.75)) {
+        badge.className = 'px-3 py-1.5 rounded-full font-medium bg-amber-50 text-amber-800 border border-amber-200 flex items-center gap-1.5';
+        limitBanner.classList.add('hidden');
+      } else {
+        badge.className = 'px-3 py-1.5 rounded-full font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1.5';
+        limitBanner.classList.add('hidden');
+      }
+    }
+
+    async function renderActivePhoto(listId, sub) {
+      const wrap = document.getElementById('activePhotoPreviewWrap');
+      const st = document.getElementById('activePhotoStatus');
+      const viewBtn = document.getElementById('viewActivePhotoBtn');
+      const delBtn = document.getElementById('deleteActivePhotoBtn');
+      if (!sub || !sub.hasPhoto) {
+        wrap.innerHTML = '<i data-lucide="camera" class="w-6 h-6"></i>';
+        wrap.onclick = null;
+        wrap.classList.remove('cursor-pointer');
+        st.textContent = 'Ще не завантажено';
+        viewBtn.classList.add('hidden');
+        delBtn.classList.add('hidden');
+        if (window.lucide) lucide.createIcons();
+        return;
+      }
+      const dataUrl = await getPhotoFromStore(listId, sub.id);
+      if (dataUrl) {
+        wrap.innerHTML = `<img src="${dataUrl}" alt="Фото" class="w-full h-full object-cover" />`;
+        wrap.classList.add('cursor-pointer');
+        wrap.onclick = () => openPhotoLightbox(listId, sub.id);
+        st.textContent = 'Фото збережено';
+        viewBtn.classList.remove('hidden');
+        delBtn.classList.remove('hidden');
+      } else {
+        wrap.innerHTML = '<i data-lucide="image-off" class="w-5 h-5"></i>';
+        st.textContent = 'Фото недоступне';
+        viewBtn.classList.add('hidden');
+        delBtn.classList.remove('hidden');
+        if (window.lucide) lucide.createIcons();
+      }
+    }
+
+    function renderQueueTab() {
+      const list = getActiveList();
+      const subs = list.subscribers;
+      const sub = ensureActiveSubscriber();
+      const emptyEl = document.getElementById('emptyQueueState');
+      const bodyEl = document.getElementById('activeCardBody');
+
+      if (!sub) {
+        emptyEl.classList.remove('hidden');
+        bodyEl.classList.add('hidden');
+      } else {
+        emptyEl.classList.add('hidden');
+        bodyEl.classList.remove('hidden');
+
+        const idx = subs.findIndex(s => s.id === sub.id);
+        document.getElementById('queuePositionText').textContent = `${idx + 1} / ${subs.length}`;
+        document.getElementById('activeName').textContent = sub.name || 'Без імені';
+        document.getElementById('activeAddress').querySelector('span').textContent = formatAddress(sub);
+        document.getElementById('activeAccountBadge').textContent = 'о/р ' + (sub.account || '—');
+
+        const meta = STATUS_META[sub.status] || STATUS_META.pending;
+        const stBadge = document.getElementById('activeStatusBadge');
+        stBadge.textContent = meta.label;
+        stBadge.className = `px-2.5 py-0.5 rounded-full text-xs font-semibold ${meta.cls}`;
+
+        document.getElementById('activeLateBadge').classList.toggle('hidden', !sub.isLate);
+        const recEl = document.getElementById('activeReceivedMeta');
+        if (sub.receivedAt) {
+          recEl.classList.remove('hidden');
+          recEl.querySelector('span').textContent = 'Отримано: ' + formatDateTime(sub.receivedAt);
+        } else {
+          recEl.classList.add('hidden');
+        }
+
+        const activeTpls = getActiveTemplates();
+        const tplIdx = ((state.activeTemplateIdx % activeTpls.length) + activeTpls.length) % activeTpls.length;
+        const tpl = activeTpls[tplIdx];
+        document.getElementById('activeTemplateBadge').textContent = tpl ? tpl.name : 'Шаблон';
+        document.getElementById('messagePreview').value = buildMessage(sub, tpl);
+        document.getElementById('activeReadingInput').value = sub.reading || '';
+        document.getElementById('activeLateCheckbox').checked = Boolean(sub.isLate);
+
+        renderActivePhoto(list.id, sub);
+
+        const chipsEl = document.getElementById('phoneChips');
+        if (!sub.phones || sub.phones.length === 0) {
+          chipsEl.innerHTML = '<span class="text-xs text-rose-600 font-medium">Немає розпізнаного номера телефону</span>';
+        } else {
+          if (sub.selectedPhoneIdx >= sub.phones.length) sub.selectedPhoneIdx = 0;
+          chipsEl.innerHTML = sub.phones.map((ph, i) => {
+            const active = i === (sub.selectedPhoneIdx || 0);
+            return `<button data-select-phone="${i}" class="px-3 py-1.5 rounded-lg text-xs font-semibold border transition flex items-center gap-1.5 ${
+              active
+                ? 'bg-viber-50 border-viber-500 text-viber-700'
+                : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+            }">
+              <span class="opacity-65">№${i + 1}</span>
+              <span>${escapeHtml(ph)}</span>
+            </button>`;
+          }).join('');
+        }
+      }
+
+      const filterVal = document.getElementById('queueFilterSelect').value;
+      const items = subs.filter(s => filterVal === 'all' ? true : s.status === filterVal);
+      const miniEl = document.getElementById('miniQueueList');
+      if (items.length === 0) {
+        miniEl.innerHTML = '<div class="p-5 text-center text-xs text-slate-400">Немає записів за цим фільтром</div>';
+      } else {
+        miniEl.innerHTML = items.map(s => {
+          const isAct = sub && s.id === sub.id;
+          const m = STATUS_META[s.status] || STATUS_META.pending;
+          return `<button data-pick-sub="${escapeHtml(s.id)}" class="w-full text-left px-3.5 py-2.5 transition hover:bg-slate-50 flex items-center justify-between gap-2 ${isAct ? 'bg-viber-50/80 border-l-4 border-viber-500 pl-2.5' : ''}">
+            <div class="min-w-0">
+              <div class="text-xs font-semibold text-slate-900 truncate flex items-center gap-1">
+                <span>${escapeHtml(s.name)}</span>
+                ${s.hasPhoto ? '<i data-lucide="camera" class="w-3 h-3 text-indigo-500 shrink-0"></i>' : ''}
+              </div>
+              <div class="text-[11px] text-slate-500 truncate">${escapeHtml(s.street || '')} ${escapeHtml(s.house || '')} · о/р ${escapeHtml(s.account || '—')}</div>
+            </div>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${m.cls}">${m.label}</span>
+          </button>`;
+        }).join('');
+      }
+    }
+
+    function renderGlobalSearchTab() {
+      const inputVal = document.getElementById('globalSearchInput').value.trim();
+      const q = inputVal.toLowerCase();
+      const qDigits = q.replace(/\D/g, '');
+      const mode = document.getElementById('globalSearchMode').value;
+
+      document.getElementById('clearGlobalSearchBtn').classList.toggle('hidden', !inputVal);
+
+      const matches = [];
+      for (const list of state.lists) {
+        for (const sub of list.subscribers) {
+          if (mode === 'missing' && sub.reading) continue;
+          if (mode === 'late' && !sub.isLate) continue;
+          if (mode === 'with_photo' && !sub.hasPhoto) continue;
+          if (mode === 'not_in_db' && (!sub.reading || sub.enteredInDb)) continue;
+
+          if (q) {
+            const textHay = [sub.account, sub.name, sub.village, sub.street, sub.house, list.name].join(' ').toLowerCase();
+            const phoneDigits = (sub.phones || []).map(p => p.replace(/\D/g, '')).join(' ');
+            const matchText = textHay.includes(q);
+            const matchPhone = qDigits.length >= 3 && phoneDigits.includes(qDigits);
+            if (!matchText && !matchPhone) continue;
+          }
+          matches.push({ list, sub });
+        }
+      }
+
+      const statsEl = document.getElementById('globalSearchStats');
+      statsEl.textContent = `Знайдено записів у всіх списках (${state.lists.length} шт.): ${matches.length}`;
+
+      const resultsEl = document.getElementById('globalSearchResults');
+      if (matches.length === 0) {
+        resultsEl.innerHTML = `<div class="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+          Нічого не знайдено. Спробуйте ввести останні 4 цифри номера телефону, прізвище або особовий рахунок.
+        </div>`;
+        return;
+      }
+
+      const limited = matches.slice(0, 60);
+      resultsEl.innerHTML = limited.map(({ list, sub }) => {
+        const m = STATUS_META[sub.status] || STATUS_META.pending;
+        return `
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div class="min-w-0 space-y-1 flex-1">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">${escapeHtml(list.name)}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${m.cls}">${m.label}</span>
+                ${sub.isLate ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-orange-100 text-orange-800">Із запізненням</span>' : ''}
+                ${sub.hasPhoto ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-50 text-indigo-700">Є фото</span>' : ''}
+                ${sub.enteredInDb ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800">✓ У базі</span>' : ''}
+              </div>
+              <div class="text-sm font-bold text-slate-900">${escapeHtml(sub.name)}</div>
+              <div class="text-xs text-slate-600">${escapeHtml(formatAddress(sub))} · о/р <span class="font-mono">${escapeHtml(sub.account || '—')}</span></div>
+              <div class="text-xs font-mono text-viber-700">${escapeHtml((sub.phones || []).join(', ') || 'Немає номера')}</div>
+              ${sub.receivedAt ? `<div class="text-[11px] text-emerald-700">Збережено: ${formatDateTime(sub.receivedAt)}</div>` : ''}
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+              <input data-gs-reading="${escapeHtml(list.id)}::${escapeHtml(sub.id)}" type="text" value="${escapeHtml(sub.reading || '')}" placeholder="Показник" class="w-28 rounded-lg border border-slate-300 px-2.5 py-2 text-sm" />
+              <label class="inline-flex items-center gap-1 text-xs text-slate-600 bg-orange-50 border border-orange-200 rounded-lg px-2 py-2 cursor-pointer" title="Позначити як здано із запізненням">
+                <input data-gs-late="${escapeHtml(list.id)}::${escapeHtml(sub.id)}" type="checkbox" ${sub.isLate ? 'checked' : ''} class="accent-orange-500" />
+                <span>Запізн.</span>
+              </label>
+              <label class="inline-flex items-center gap-1 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-2 cursor-pointer" title="Позначити як вже внесено в основну базу">
+                <input data-gs-indb="${escapeHtml(list.id)}::${escapeHtml(sub.id)}" type="checkbox" ${sub.enteredInDb ? 'checked' : ''} class="accent-emerald-600" />
+                <span>У базу</span>
+              </label>
+              <button data-gs-save="${escapeHtml(list.id)}::${escapeHtml(sub.id)}" class="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
+                Зберегти
+              </button>
+              <button data-upload-photo="${escapeHtml(list.id)}::${escapeHtml(sub.id)}" class="px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-viber-50 text-slate-700 text-xs font-semibold flex items-center gap-1 transition">
+                <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+                <span>${sub.hasPhoto ? 'Оновити' : 'Фото'}</span>
+              </button>
+              ${sub.hasPhoto ? `<button data-view-photo="${escapeHtml(list.id)}::${escapeHtml(sub.id)}" class="px-2.5 py-2 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-semibold transition">Дивитись</button>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderListTab() {
+      const list = getActiveList();
+      const q = document.getElementById('listSearchInput').value.trim().toLowerCase();
+      const qDigits = q.replace(/\D/g, '');
+      const stFilter = document.getElementById('listStatusFilter').value;
+
+      const rows = list.subscribers.filter(s => {
+        if (stFilter === 'late' && !s.isLate) return false;
+        if (stFilter === 'not_in_db' && (!s.reading || s.enteredInDb)) return false;
+        if (stFilter !== 'all' && stFilter !== 'late' && stFilter !== 'not_in_db' && s.status !== stFilter) return false;
+        if (!q) return true;
+        const hay = [s.account, s.name, s.village, s.street, s.house, (s.phones || []).join(' ')].join(' ').toLowerCase();
+        const phDigits = (s.phones || []).map(p => p.replace(/\D/g, '')).join(' ');
+        return hay.includes(q) || (qDigits.length >= 3 && phDigits.includes(qDigits));
+      });
+
+      const tbody = document.getElementById('fullListBody');
+      const notice = document.getElementById('emptyListNotice');
+      if (rows.length === 0) {
+        tbody.innerHTML = '';
+        notice.classList.remove('hidden');
+        return;
+      }
+      notice.classList.add('hidden');
+
+      tbody.innerHTML = rows.map(s => `
+        <tr class="hover:bg-slate-50/80">
+          <td class="px-3.5 py-2.5 text-xs font-mono text-slate-600 whitespace-nowrap">${escapeHtml(s.account || '—')}</td>
+          <td class="px-3.5 py-2.5 font-medium text-slate-900 whitespace-nowrap">
+            ${escapeHtml(s.name)}
+            ${s.isLate ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-orange-100 text-orange-800 text-[10px] font-semibold">запізн.</span>' : ''}
+          </td>
+          <td class="px-3.5 py-2.5 text-xs text-slate-600 whitespace-nowrap">${escapeHtml(formatAddress(s))}</td>
+          <td class="px-3.5 py-2.5 text-xs font-mono text-slate-600 whitespace-nowrap">${escapeHtml((s.phones || []).join(', ') || '—')}</td>
+          <td class="px-3.5 py-2.5">
+            <input data-row-reading="${escapeHtml(s.id)}" type="text" value="${escapeHtml(s.reading || '')}" placeholder="—" class="w-24 rounded-md border border-slate-200 px-2 py-1 text-xs" />
+          </td>
+          <td class="px-3.5 py-2.5 whitespace-nowrap">
+            ${s.hasPhoto
+              ? `<button data-view-photo="${escapeHtml(list.id)}::${escapeHtml(s.id)}" class="px-2 py-1 rounded-md bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-semibold inline-flex items-center gap-1"><i data-lucide="image" class="w-3.5 h-3.5"></i>Фото</button>`
+              : `<button data-upload-photo="${escapeHtml(list.id)}::${escapeHtml(s.id)}" class="px-2 py-1 rounded-md border border-slate-200 text-slate-500 hover:bg-slate-100 text-xs inline-flex items-center gap-1"><i data-lucide="camera" class="w-3.5 h-3.5"></i>+</button>`
+            }
+          </td>
+          <td class="px-3.5 py-2.5">
+            <select data-row-status="${escapeHtml(s.id)}" class="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700">
+              <option value="pending" ${s.status === 'pending' ? 'selected' : ''}>Очікує</option>
+              <option value="sent" ${s.status === 'sent' ? 'selected' : ''}>Відправлено</option>
+              <option value="done" ${s.status === 'done' ? 'selected' : ''}>Отримано</option>
+              <option value="no_viber" ${s.status === 'no_viber' ? 'selected' : ''}>Немає Viber</option>
+            </select>
+          </td>
+          <td class="px-3.5 py-2.5 text-center">
+            <input data-row-indb="${escapeHtml(s.id)}" type="checkbox" ${s.enteredInDb ? 'checked' : ''} class="accent-emerald-600 w-4 h-4 cursor-pointer" title="Позначити, що показник уже внесено в основну базу" />
+          </td>
+          <td class="px-3.5 py-2.5 text-right whitespace-nowrap">
+            <button data-open-queue="${escapeHtml(s.id)}" class="px-2.5 py-1 rounded-md bg-viber-50 text-viber-700 hover:bg-viber-100 text-xs font-semibold mr-1 transition">
+              Написати
+            </button>
+            <button data-delete-sub="${escapeHtml(s.id)}" class="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition" title="Видалити">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            </button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function renderListsModal() {
+      const box = document.getElementById('listsModalItems');
+      box.innerHTML = state.lists.map(l => {
+        const isAct = l.id === state.activeListId;
+        const doneCount = l.subscribers.filter(s => s.reading).length;
+        const photoCount = l.subscribers.filter(s => s.hasPhoto).length;
+        return `
+          <div class="border rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 ${isAct ? 'border-viber-500 bg-viber-50/50' : 'border-slate-200 bg-white'}">
+            <div class="min-w-0 flex-1">
+              <input data-rename-list="${escapeHtml(l.id)}" type="text" value="${escapeHtml(l.name)}" class="text-sm font-bold text-slate-900 bg-transparent border border-transparent hover:border-slate-300 focus:border-viber-500 rounded px-1 py-0.5 w-full" />
+              <div class="text-[11px] text-slate-500 px-1 mt-0.5">
+                Абонентів: ${l.subscribers.length} · Здано: ${doneCount} · Фото: ${photoCount}
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+              ${!isAct ? `<button data-activate-list="${escapeHtml(l.id)}" class="px-2.5 py-1 rounded-lg bg-viber-500 text-white text-xs font-semibold hover:bg-viber-600">Відкрити</button>` : '<span class="px-2 py-0.5 rounded-full bg-viber-100 text-viber-700 text-[10px] font-semibold">Активний</span>'}
+              <button data-duplicate-list="${escapeHtml(l.id)}" class="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-medium hover:bg-slate-50" title="Скопіювати список без показників і фото для нового місяця">
+                На новий місяць
+              </button>
+              <button data-delete-list="${escapeHtml(l.id)}" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50" ${state.lists.length <= 1 ? 'disabled' : ''} title="Видалити список">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function renderTemplatesTab() {
+      const container = document.getElementById('templatesContainer');
+      container.innerHTML = state.templates.map((t) => `
+        <div class="border border-slate-200 rounded-xl p-3.5 space-y-2 ${t.active ? 'bg-white' : 'bg-slate-50 opacity-75'}">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 flex-1 min-w-[160px]">
+              <input type="checkbox" data-tpl-active="${escapeHtml(t.id)}" ${t.active ? 'checked' : ''} class="accent-viber-500 w-4 h-4" />
+              <input type="text" data-tpl-name="${escapeHtml(t.id)}" value="${escapeHtml(t.name)}" class="text-sm font-semibold text-slate-800 border border-transparent hover:border-slate-300 focus:border-viber-500 rounded px-1.5 py-0.5 flex-1" />
+            </div>
+            <button data-tpl-delete="${escapeHtml(t.id)}" class="text-xs text-slate-400 hover:text-rose-600 p-1 rounded" title="Видалити шаблон" ${state.templates.length <= 1 ? 'disabled' : ''}>
+              <i data-lucide="trash-2" class="w-4 h-4"></i>
+            </button>
+          </div>
+          <textarea data-tpl-text="${escapeHtml(t.id)}" rows="3" class="w-full rounded-lg border border-slate-200 p-2.5 text-xs text-slate-700 leading-relaxed">${escapeHtml(t.text)}</textarea>
+        </div>
+      `).join('');
+
+      document.getElementById('settingSender').value = state.settings.sender || '';
+      document.getElementById('settingDeadline').value = state.settings.deadline || '';
+      document.getElementById('settingHourlyLimit').value = state.settings.hourlyLimit || 12;
+      document.getElementById('settingCooldown').value = state.settings.cooldownSec ?? 40;
+    }
+
+    function renderAll() {
+      renderHeaderListSelect();
+      renderKPIs();
+      renderQueueTab();
+      renderGlobalSearchTab();
+      renderListTab();
+      renderTemplatesTab();
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function advanceToNextPending() {
+      const subs = getSubscribers();
+      if (!subs.length) return;
+      const idx = subs.findIndex(s => s.id === state.activeId);
+      for (let offset = 1; offset <= subs.length; offset++) {
+        const next = subs[(idx + offset) % subs.length];
+        if (next && next.status === 'pending') {
+          state.activeId = next.id;
+          return;
+        }
+      }
+      state.activeId = subs[(idx + 1) % subs.length].id;
+    }
+
+    function parseBulkText(raw) {
+      const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      const result = [];
+      for (const line of lines) {
+        let sep = '\t';
+        if (line.includes('\t')) sep = '\t';
+        else if (line.includes(';')) sep = ';';
+        else if (line.split(',').length >= 5) sep = ',';
+        else sep = ';';
+
+        const cols = line.split(sep).map(c => c.trim().replace(/^"|"$/g, ''));
+        if (cols.length < 2) continue;
+        if (/особ|піб|телефон|вулиця/i.test(cols[0] + ' ' + (cols[1] || ''))) continue;
+
+        let account = '', name = '', village = '', street = '', house = '', apt = '', rawPhones = '';
+        if (cols.length >= 6) {
+          account = cols[0];
+          name = cols[1];
+          village = cols[2];
+          street = cols[3];
+          house = cols[4];
+          if (cols.length >= 7) {
+            apt = cols[5];
+            rawPhones = cols.slice(6).join(',');
+          } else {
+            rawPhones = cols[5];
+          }
+        } else if (cols.length >= 3) {
+          if (/^\d{6,}$/.test(cols[0].replace(/\s/g, ''))) {
+            account = cols[0];
+            name = cols[1];
+            rawPhones = cols.slice(2).join(',');
+          } else {
+            name = cols[0];
+            street = cols[1];
+            rawPhones = cols.slice(2).join(',');
+          }
+        } else {
+          name = cols[0];
+          rawPhones = cols[1];
+        }
+
+        const phones = splitPhones(rawPhones);
+        if (!name && phones.length === 0) continue;
+
+        result.push({
+          id: 'sub_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+          account,
+          name: name || 'Без імені',
+          village: village || 'Лужани',
+          street,
+          house,
+          apt,
+          phones,
+          selectedPhoneIdx: 0,
+          status: 'pending',
+          reading: '',
+          receivedAt: null,
+          isLate: false,
+          hasPhoto: false
+        });
+      }
+      return result;
+    }
+
+    async function generatePhotoReport(scope) {
+      const list = getActiveList();
+      const filtered = list.subscribers.filter(sub => {
+        if (scope === 'submitted') return Boolean(sub.reading) || Boolean(sub.hasPhoto);
+        if (scope === 'not_in_db') return Boolean(sub.reading) && !sub.enteredInDb;
+        if (scope === 'late') return Boolean(sub.isLate);
+        return true;
+      });
+      if (filtered.length === 0) {
+        showToast('Немає записів для цього звіту');
+        return;
+      }
+      showToast('Формуємо звіт із фото...');
+      const allPhotos = await getAllPhotosFromStore();
+      const doneCount = list.subscribers.filter(x => x.reading).length;
+      const photoCount = list.subscribers.filter(x => x.hasPhoto).length;
+      const lateCount = list.subscribers.filter(x => x.isLate).length;
+      const inDbCount = list.subscribers.filter(x => x.enteredInDb).length;
+
+      const cardsHtml = filtered.map((sub, i) => {
+        const key = photoKey(list.id, sub.id);
+        const imgData = allPhotos[key] || '';
+        const addr = escapeHtml(formatAddress(sub));
+        const phones = escapeHtml((sub.phones || []).join(', ') || '—');
+        const dt = sub.receivedAt ? escapeHtml(formatDateTime(sub.receivedAt)) : '';
+        const statusBadge = sub.enteredInDb
+          ? '<span class="badge ok">✓ Внесено в базу</span>'
+          : (sub.isLate ? '<span class="badge late">Із запізненням</span>' : (sub.reading ? '<span class="badge got">Отримано</span>' : '<span class="badge wait">Немає даних</span>'));
+
+        return `
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="idx">#${i + 1} · ${statusBadge}</div>
+              <h2>${escapeHtml(sub.name)}</h2>
+              <div class="meta">${addr} · Тел: ${phones}</div>
+              ${dt ? `<div class="time">Час отримання: ${dt}</div>` : ''}
+            </div>
+            <div class="nums">
+              <div class="num-box">
+                <div class="lbl">Особовий рахунок</div>
+                <div class="val mono">${escapeHtml(sub.account || '—')}</div>
+                ${sub.account ? `<button class="cp no-print" onclick="cp('${escapeHtml(sub.account)}', this)">Копіювати о/р</button>` : ''}
+              </div>
+              <div class="num-box reading-box">
+                <div class="lbl">Показник</div>
+                <div class="val">${escapeHtml(sub.reading || '—')}</div>
+                ${sub.reading ? `<button class="cp no-print" onclick="cp('${escapeHtml(sub.reading)}', this)">Копіювати показник</button>` : ''}
+              </div>
+            </div>
+          </div>
+          ${imgData
+            ? `<div class="photo-wrap"><img src="${imgData}" alt="Фото лічильника" /></div>`
+            : `<div class="no-photo">Фото лічильника не прикріплено</div>`
+          }
+        </div>`;
+      }).join('');
+
+      const scopeTitle = {
+        submitted: 'Із показником або фото',
+        not_in_db: 'Не внесені в базу',
+        late: 'Здані із запізненням',
+        all: 'Повний список'
+      }[scope] || 'Звіт';
+
+      const htmlDoc = `<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Звіт із фото — ${escapeHtml(list.name)}</title>
+<style>
+  body { font-family: Arial, system-ui, sans-serif; background: #f3f4f6; color: #111827; margin: 0; padding: 20px; }
+  .wrap { max-width: 900px; margin: 0 auto; }
+  .top { background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; padding: 18px 20px; margin-bottom: 16px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+  h1 { margin: 0; font-size: 20px; }
+  .sub { font-size: 13px; color: #6b7280; margin-top: 4px; }
+  .print-btn { background: #4f46e5; color: #fff; border: 0; border-radius: 10px; padding: 10px 16px; font-weight: 700; cursor: pointer; font-size: 13px; }
+  .stats { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; font-size: 12px; }
+  .stat { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 4px 10px; }
+  .card { background: #fff; border: 1px solid #d1d5db; border-radius: 14px; padding: 16px; margin-bottom: 16px; page-break-inside: avoid; break-inside: avoid; }
+  .card-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; border-bottom: 1px solid #f3f4f6; padding-bottom: 12px; }
+  h2 { margin: 4px 0; font-size: 17px; }
+  .idx { font-size: 12px; color: #6b7280; font-weight: 600; }
+  .meta { font-size: 13px; color: #4b5563; }
+  .time { font-size: 11px; color: #047857; margin-top: 3px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+  .badge.ok { background: #d1fae5; color: #065f46; }
+  .badge.got { background: #dbeafe; color: #1e40af; }
+  .badge.late { background: #ffedd5; color: #9a3412; }
+  .badge.wait { background: #f3f4f6; color: #4b5563; }
+  .nums { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-start; }
+  .num-box { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 10px; padding: 8px 12px; min-width: 140px; }
+  .reading-box { background: #ecfdf5; border-color: #a7f3d0; }
+  .lbl { font-size: 11px; color: #6b7280; }
+  .val { font-size: 19px; font-weight: 800; color: #111827; margin-top: 2px; }
+  .mono { font-family: monospace; font-size: 17px; }
+  .cp { margin-top: 6px; font-size: 11px; background: #fff; border: 1px solid #d1d5db; border-radius: 6px; padding: 3px 8px; cursor: pointer; font-weight: 600; }
+  .photo-wrap { margin-top: 12px; text-align: center; background: #111827; border-radius: 10px; padding: 8px; }
+  .photo-wrap img { max-width: 100%; max-height: 460px; object-fit: contain; border-radius: 6px; }
+  .no-photo { margin-top: 10px; font-size: 12px; color: #9ca3af; font-style: italic; }
+  @media print {
+    body { background: #fff; padding: 0; }
+    .no-print { display: none !important; }
+    .card { border: 1px solid #9ca3af; margin-bottom: 12px; }
+    .photo-wrap { background: #fff; border: 1px solid #e5e7eb; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div>
+      <h1>Звіт по показниках — ${escapeHtml(list.name)}</h1>
+      <div class="sub">Фільтр: ${escapeHtml(scopeTitle)} · Сформовано: ${escapeHtml(formatDateTime(Date.now()))}</div>
+      <div class="stats">
+        <span class="stat">У звіті: <strong>${filtered.length}</strong></span>
+        <span class="stat">Всього у списку: <strong>${list.subscribers.length}</strong></span>
+        <span class="stat">З показником: <strong>${doneCount}</strong></span>
+        <span class="stat">З фото: <strong>${photoCount}</strong></span>
+        <span class="stat">Із запізненням: <strong>${lateCount}</strong></span>
+        <span class="stat">У базі: <strong>${inDbCount}</strong></span>
+      </div>
+    </div>
+    <button class="print-btn no-print" onclick="window.print()">Друк / Зберегти як PDF</button>
+  </div>
+  ${cardsHtml}
+</div>
+<script>
+function cp(txt, btn) {
+  function done(){ var o = btn.textContent; btn.textContent = '✓ Скопійовано'; setTimeout(function(){ btn.textContent = o; }, 1200); }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(done).catch(fallback);
+  } else { fallback(); }
+  function fallback() {
+    var t = document.createElement('textarea'); t.value = txt; t.style.position='fixed'; t.style.opacity='0';
+    document.body.appendChild(t); t.select(); try { document.execCommand('copy'); } catch(e){} document.body.removeChild(t); done();
+  }
+}
+<\/script>
+</body>
+</html>`;
+
+      const blob = new Blob([htmlDoc], { type: 'text/html;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const safeName = list.name.replace(/[^\p{L}\p{N}_-]+/gu, '_');
+      a.download = `zvit_foto_${safeName}_${new Date().toISOString().slice(0, 10)}.html`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast(`Звіт сформовано (${filtered.length} карток із фото)`);
+    }
+
+    function exportToCsv() {
+      const list = getActiveList();
+      if (!list.subscribers.length) {
+        showToast('Список порожній — нічого експортувати');
+        return;
+      }
+      const header = ['Особ. рах.', 'ПІБ', 'Насел. пункт', 'Вулиця', 'Буд', 'Кв', 'Телефони', 'Показник', 'Статус', 'Позначка', 'Є фото', 'Внесено в базу', 'Час отримання'];
+      const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const lines = [header.map(esc).join(';')];
+      for (const s of list.subscribers) {
+        lines.push([
+          s.account, s.name, s.village, s.street, s.house, s.apt,
+          (s.phones || []).join(', '), s.reading || '',
+          (STATUS_META[s.status] || {}).label || s.status,
+          s.isLate ? 'Із запізненням' : (s.reading ? 'Вчасно' : ''),
+          s.hasPhoto ? 'Так' : 'Ні',
+          s.enteredInDb ? 'Так' : 'Ні',
+          s.receivedAt ? formatDateTime(s.receivedAt) : ''
+        ].map(esc).join(';'));
+      }
+      const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const safeName = list.name.replace(/[^\p{L}\p{N}_-]+/gu, '_');
+      a.download = `${safeName}_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('CSV-файл експортовано');
+    }
+
+    function getAllPhotosFromStore() {
+      return new Promise((resolve) => {
+        const result = {};
+        for (const [k, v] of photoCache.entries()) {
+          if (v) result[k] = v;
+        }
+        if (!idbInstance) return resolve(result);
+        try {
+          const tx = idbInstance.transaction(IDB_STORE, 'readonly');
+          const store = tx.objectStore(IDB_STORE);
+          const req = store.openCursor();
+          req.onsuccess = (e) => {
+            const cursor = e.target.result;
+            if (cursor) {
+              if (cursor.value) result[cursor.key] = cursor.value;
+              cursor.continue();
+            } else {
+              resolve(result);
+            }
+          };
+          req.onerror = () => resolve(result);
+        } catch (e) {
+          resolve(result);
+        }
+      });
+    }
+
+    async function exportFullBackup() {
+      const includePhotos = document.getElementById('backupIncludePhotos').checked;
+      let photos = {};
+      if (includePhotos) {
+        showToast('Збираємо списки та фото...');
+        photos = await getAllPhotosFromStore();
+      }
+      const payload = {
+        app: 'Контролер',
+        version: 2,
+        exportedAt: new Date().toISOString(),
+        lists: state.lists,
+        activeListId: state.activeListId,
+        templates: state.templates,
+        settings: state.settings,
+        sendLog: state.sendLog,
+        photos
+      };
+      const blob = new Blob([JSON.stringify(payload)], { type: 'application/json;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `kontroler_backup_${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      const photoCount = Object.keys(photos).length;
+      showToast(includePhotos && photoCount > 0 ? `Копію збережено (фото: ${photoCount})` : 'Резервну копію JSON збережено');
+    }
+
+    function triggerBackupRestore() {
+      const inp = document.getElementById('backupRestoreInput');
+      inp.value = '';
+      inp.click();
+    }
+
+    function initEvents() {
+      // Global photo input handler
+      document.getElementById('globalPhotoInput').addEventListener('change', async (e) => {
+        const file = e.target.files[0];
+        if (!file || !pendingPhotoTarget) return;
+        const { listId, subId } = pendingPhotoTarget;
+        pendingPhotoTarget = null;
+        const found = findSubscriber(listId, subId);
+        if (!found) return;
+        try {
+          const compressed = await compressImageFile(file);
+          await savePhotoToStore(listId, subId, compressed);
+          found.sub.hasPhoto = true;
+          if (!found.sub.receivedAt) found.sub.receivedAt = Date.now();
+          saveState();
+          renderAll();
+          if (currentLightboxTarget && currentLightboxTarget.listId === listId && currentLightboxTarget.subId === subId) {
+            document.getElementById('photoModalImg').src = compressed;
+          }
+          showToast('Фото лічильника збережено');
+        } catch (err) {
+          showToast('Не вдалося обробити фото');
+        }
+      });
+
+      // Header list switcher
+      document.getElementById('activeListSelect').addEventListener('change', (e) => {
+        state.activeListId = e.target.value;
+        state.activeId = null;
+        saveState();
+        renderAll();
+        showToast('Список перемкнено');
+      });
+
+      document.getElementById('manageListsBtn').addEventListener('click', () => {
+        renderListsModal();
+        document.getElementById('listsModal').classList.remove('hidden');
+      });
+
+      document.getElementById('createEmptyListBtn').addEventListener('click', () => {
+        const name = document.getElementById('createListNameInput').value.trim();
+        if (!name) {
+          showToast('Введіть назву нового списку');
+          return;
+        }
+        const newList = {
+          id: 'list_' + Date.now(),
+          name,
+          createdAt: Date.now(),
+          subscribers: []
+        };
+        state.lists.unshift(newList);
+        state.activeListId = newList.id;
+        state.activeId = null;
+        document.getElementById('createListNameInput').value = '';
+        saveState();
+        renderListsModal();
+        renderAll();
+        showToast('Новий список створено');
+      });
+
+      document.getElementById('listsModalItems').addEventListener('input', (e) => {
+        if (e.target.dataset.renameList) {
+          const list = state.lists.find(l => l.id === e.target.dataset.renameList);
+          if (list) {
+            list.name = e.target.value;
+            saveState();
+            renderHeaderListSelect();
+          }
+        }
+      });
+
+      // Tabs
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+      });
+
+      // Delegated clicks
+      document.body.addEventListener('click', async (e) => {
+        const goto = e.target.closest('[data-goto-tab]');
+        if (goto) switchTab(goto.dataset.gotoTab);
+
+        const closeModal = e.target.closest('[data-close-modal]');
+        if (closeModal) document.getElementById(closeModal.dataset.closeModal).classList.add('hidden');
+
+        const phoneChip = e.target.closest('[data-select-phone]');
+        if (phoneChip) {
+          const sub = ensureActiveSubscriber();
+          if (sub) {
+            sub.selectedPhoneIdx = parseInt(phoneChip.dataset.selectPhone, 10);
+            saveState();
+            renderQueueTab();
+            if (window.lucide) lucide.createIcons();
+          }
+        }
+
+        const pickSub = e.target.closest('[data-pick-sub]');
+        if (pickSub) {
+          state.activeId = pickSub.dataset.pickSub;
+          state.activeTemplateIdx++;
+          saveState();
+          renderQueueTab();
+          if (window.lucide) lucide.createIcons();
+        }
+
+        const openQ = e.target.closest('[data-open-queue]');
+        if (openQ) {
+          state.activeId = openQ.dataset.openQueue;
+          saveState();
+          switchTab('queue');
+        }
+
+        const delSub = e.target.closest('[data-delete-sub]');
+        if (delSub) {
+          const list = getActiveList();
+          const id = delSub.dataset.deleteSub;
+          list.subscribers = list.subscribers.filter(s => s.id !== id);
+          deletePhotoFromStore(list.id, id);
+          if (state.activeId === id) state.activeId = null;
+          saveState();
+          renderAll();
+          showToast('Запис видалено');
+        }
+
+        const quickSt = e.target.closest('[data-quick-status]');
+        if (quickSt) {
+          const sub = ensureActiveSubscriber();
+          if (sub) {
+            sub.status = quickSt.dataset.quickStatus;
+            if (sub.status === 'sent') {
+              state.sendLog.push(Date.now());
+              advanceToNextPending();
+              state.activeTemplateIdx++;
+            } else if (sub.status === 'no_viber') {
+              advanceToNextPending();
+            }
+            saveState();
+            renderAll();
+            showToast('Статус оновлено');
+          }
+        }
+
+        const upPhoto = e.target.closest('[data-upload-photo]');
+        if (upPhoto) {
+          const [listId, subId] = upPhoto.dataset.uploadPhoto.split('::');
+          triggerPhotoUpload(listId, subId);
+        }
+
+        const viewPhoto = e.target.closest('[data-view-photo]');
+        if (viewPhoto) {
+          const [listId, subId] = viewPhoto.dataset.viewPhoto.split('::');
+          openPhotoLightbox(listId, subId);
+        }
+
+        const gsSave = e.target.closest('[data-gs-save]');
+        if (gsSave) {
+          const key = gsSave.dataset.gsSave;
+          const [listId, subId] = key.split('::');
+          const found = findSubscriber(listId, subId);
+          if (!found) return;
+          const rdInput = document.querySelector(`[data-gs-reading="${CSS.escape(key)}"]`);
+          const lateChk = document.querySelector(`[data-gs-late="${CSS.escape(key)}"]`);
+          const indbChk = document.querySelector(`[data-gs-indb="${CSS.escape(key)}"]`);
+          const val = rdInput ? rdInput.value.trim() : '';
+          found.sub.reading = val;
+          found.sub.isLate = Boolean(lateChk && lateChk.checked);
+          found.sub.enteredInDb = Boolean(indbChk && indbChk.checked);
+          if (val) {
+            found.sub.status = 'done';
+            found.sub.receivedAt = Date.now();
+          }
+          saveState();
+          renderAll();
+          showToast(val ? `Показник збережено у «${found.list.name}»` : 'Запис оновлено');
+        }
+
+        const actList = e.target.closest('[data-activate-list]');
+        if (actList) {
+          state.activeListId = actList.dataset.activateList;
+          state.activeId = null;
+          saveState();
+          renderListsModal();
+          renderAll();
+          showToast('Активний список змінено');
+        }
+
+        const dupList = e.target.closest('[data-duplicate-list]');
+        if (dupList) {
+          const orig = state.lists.find(l => l.id === dupList.dataset.duplicateList);
+          if (!orig) return;
+          const monthLabel = new Date().toLocaleDateString('uk-UA', { month: 'long', year: 'numeric' });
+          const copy = {
+            id: 'list_' + Date.now(),
+            name: `${orig.name} (${monthLabel})`,
+            createdAt: Date.now(),
+            subscribers: orig.subscribers.map((s, idx) => ({
+              id: 'sub_' + Date.now() + '_' + idx,
+              account: s.account,
+              name: s.name,
+              village: s.village,
+              street: s.street,
+              house: s.house,
+              apt: s.apt,
+              phones: (s.phones || []).slice(),
+              selectedPhoneIdx: 0,
+              status: 'pending',
+              reading: '',
+              receivedAt: null,
+              isLate: false,
+              hasPhoto: false
+            }))
+          };
+          state.lists.unshift(copy);
+          state.activeListId = copy.id;
+          state.activeId = null;
+          saveState();
+          renderListsModal();
+          renderAll();
+          showToast('Створено чисту копію списку на новий місяць');
+        }
+
+        const delList = e.target.closest('[data-delete-list]');
+        if (delList && state.lists.length > 1) {
+          const target = state.lists.find(l => l.id === delList.dataset.deleteList);
+          if (!target) return;
+          pendingDeleteListId = target.id;
+          document.getElementById('confirmDeleteListText').textContent = `Список «${target.name}» (${target.subscribers.length} записів) буде видалено назавжди.`;
+          document.getElementById('confirmDeleteListModal').classList.remove('hidden');
+        }
+
+        const delTpl = e.target.closest('[data-tpl-delete]');
+        if (delTpl && state.templates.length > 1) {
+          const id = delTpl.dataset.tplDelete;
+          state.templates = state.templates.filter(t => t.id !== id);
+          saveState();
+          renderAll();
+          showToast('Шаблон видалено');
+        }
+      });
+
+      document.getElementById('confirmDeleteListYesBtn').addEventListener('click', () => {
+        if (!pendingDeleteListId || state.lists.length <= 1) return;
+        const target = state.lists.find(l => l.id === pendingDeleteListId);
+        if (target) {
+          for (const s of target.subscribers) deletePhotoFromStore(target.id, s.id);
+        }
+        state.lists = state.lists.filter(l => l.id !== pendingDeleteListId);
+        if (state.activeListId === pendingDeleteListId) {
+          state.activeListId = state.lists[0].id;
+          state.activeId = null;
+        }
+        pendingDeleteListId = null;
+        saveState();
+        document.getElementById('confirmDeleteListModal').classList.add('hidden');
+        renderListsModal();
+        renderAll();
+        showToast('Список видалено');
+      });
+
+      // Lightbox buttons
+      document.getElementById('photoModalDownloadBtn').addEventListener('click', async () => {
+        if (!currentLightboxTarget) return;
+        const found = findSubscriber(currentLightboxTarget.listId, currentLightboxTarget.subId);
+        if (!found) return;
+        const dataUrl = await getPhotoFromStore(found.list.id, found.sub.id);
+        if (!dataUrl) {
+          showToast('Фото не знайдено');
+          return;
+        }
+        const surname = (found.sub.name || 'abonent').trim().split(/\s+/)[0].replace(/[^\p{L}\p{N}_-]+/gu, '');
+        const acc = (found.sub.account || 'no_acc').replace(/[^\dA-Za-z_-]+/g, '');
+        const rd = (found.sub.reading || 'no_reading').replace(/[^\d.,-]+/g, '');
+        const a = document.createElement('a');
+        a.href = dataUrl;
+        a.download = `${acc}_${surname}_${rd}.jpg`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        showToast('Фото завантажено');
+      });
+
+      document.getElementById('openReportModalBtn').addEventListener('click', () => {
+        document.getElementById('reportModal').classList.remove('hidden');
+        if (window.lucide) lucide.createIcons();
+      });
+
+      document.getElementById('downloadReportHtmlBtn').addEventListener('click', async () => {
+        const scope = document.querySelector('input[name="reportScope"]:checked').value;
+        document.getElementById('reportModal').classList.add('hidden');
+        await generatePhotoReport(scope);
+      });
+
+      document.getElementById('photoModalReplaceBtn').addEventListener('click', () => {
+        if (!currentLightboxTarget) return;
+        triggerPhotoUpload(currentLightboxTarget.listId, currentLightboxTarget.subId);
+      });
+      document.getElementById('photoModalDeleteBtn').addEventListener('click', async () => {
+        if (!currentLightboxTarget) return;
+        const found = findSubscriber(currentLightboxTarget.listId, currentLightboxTarget.subId);
+        if (found) {
+          await deletePhotoFromStore(found.list.id, found.sub.id);
+          found.sub.hasPhoto = false;
+          saveState();
+          document.getElementById('photoModal').classList.add('hidden');
+          renderAll();
+          showToast('Фото видалено');
+        }
+      });
+
+      // Active card photo buttons
+      document.getElementById('uploadActivePhotoBtn').addEventListener('click', () => {
+        const sub = ensureActiveSubscriber();
+        if (!sub) return;
+        triggerPhotoUpload(getActiveList().id, sub.id);
+      });
+      document.getElementById('viewActivePhotoBtn').addEventListener('click', () => {
+        const sub = ensureActiveSubscriber();
+        if (!sub) return;
+        openPhotoLightbox(getActiveList().id, sub.id);
+      });
+      document.getElementById('deleteActivePhotoBtn').addEventListener('click', async () => {
+        const sub = ensureActiveSubscriber();
+        if (!sub) return;
+        await deletePhotoFromStore(getActiveList().id, sub.id);
+        sub.hasPhoto = false;
+        saveState();
+        renderAll();
+        showToast('Фото видалено');
+      });
+
+      // Queue navigation
+      document.getElementById('prevSubBtn').addEventListener('click', () => {
+        const subs = getSubscribers();
+        if (!subs.length) return;
+        const idx = subs.findIndex(s => s.id === state.activeId);
+        state.activeId = subs[(idx - 1 + subs.length) % subs.length].id;
+        state.activeTemplateIdx++;
+        saveState();
+        renderQueueTab();
+        if (window.lucide) lucide.createIcons();
+      });
+
+      document.getElementById('nextSubBtn').addEventListener('click', () => {
+        const subs = getSubscribers();
+        if (!subs.length) return;
+        const idx = subs.findIndex(s => s.id === state.activeId);
+        state.activeId = subs[(idx + 1) % subs.length].id;
+        state.activeTemplateIdx++;
+        saveState();
+        renderQueueTab();
+        if (window.lucide) lucide.createIcons();
+      });
+
+      document.getElementById('queueFilterSelect').addEventListener('change', () => {
+        renderQueueTab();
+        if (window.lucide) lucide.createIcons();
+      });
+
+      document.getElementById('rotateTemplateBtn').addEventListener('click', () => {
+        state.activeTemplateIdx++;
+        saveState();
+        renderQueueTab();
+        if (window.lucide) lucide.createIcons();
+      });
+
+      document.getElementById('prepareSmsBtn').addEventListener('click', () => {
+        const sub = ensureActiveSubscriber();
+        if (!sub) return;
+        const phone = (sub.phones || [])[sub.selectedPhoneIdx || 0];
+        const safePhone = normalizePhone(phone);
+        const text = document.getElementById('messagePreview').value.trim();
+        if (!safePhone) { showToast('Немає коректного номера — SMS не відкрито'); return; }
+        if (!text) { showToast('Текст SMS порожній'); return; }
+        const confirmed = window.confirm(`Перевірте адресата перед відкриттям Messages:\n${sub.name}\n${safePhone}\n\nТекст повідомлення буде попередньо заповнено. Відправлення не виконується автоматично.`);
+        if (!confirmed) return;
+        window.location.href = `sms:${safePhone}?body=${encodeURIComponent(text)}`;
+        showToast('Відкрито чернетку SMS. Перевірте її та натисніть «Надіслати» у Messages.');
+      });
+
+      document.getElementById('copyTextBtn').addEventListener('click', () => {
+        copyToClipboard(document.getElementById('messagePreview').value).then(() => showToast('Текст скопійовано!'));
+      });
+
+      document.getElementById('sendViberBtn').addEventListener('click', () => {
+        const sub = ensureActiveSubscriber();
+        if (!sub) return;
+        const phone = (sub.phones || [])[sub.selectedPhoneIdx || 0];
+        if (!phone) {
+          showToast('У цього абонента немає коректного номера');
+          return;
+        }
+        const text = document.getElementById('messagePreview').value;
+        copyToClipboard(text).then(() => {
+          // Opening Viber is only a handoff; the user must mark it sent after actually sending.
+          state.sendLog.push(Date.now());
+          startCooldown();
+          const url = 'viber://chat?number=' + encodeURIComponent(phone);
+          window.open(url, '_blank', 'noopener,noreferrer');
+          advanceToNextPending();
+          state.activeTemplateIdx++;
+          saveState();
+          renderAll();
+          showToast('Чернетку відкрито. Після фактичного надсилання позначте статус вручну.');
+        });
+      });
+
+      document.getElementById('skipCooldownBtn').addEventListener('click', () => {
+        state.cooldownUntil = 0;
+        updateCooldownUI();
+      });
+
+      document.getElementById('saveReadingBtn').addEventListener('click', () => {
+        const sub = ensureActiveSubscriber();
+        if (!sub) return;
+        const val = document.getElementById('activeReadingInput').value.trim();
+        sub.reading = val;
+        sub.isLate = document.getElementById('activeLateCheckbox').checked;
+        if (val) {
+          sub.status = 'done';
+          sub.receivedAt = Date.now();
+        }
+        saveState();
+        renderAll();
+        showToast(val ? 'Показник збережено' : 'Поле показника очищено');
+      });
+
+      // Global search controls
+      document.getElementById('globalSearchInput').addEventListener('input', () => {
+        renderGlobalSearchTab();
+        if (window.lucide) lucide.createIcons();
+      });
+      document.getElementById('globalSearchMode').addEventListener('change', () => {
+        renderGlobalSearchTab();
+        if (window.lucide) lucide.createIcons();
+      });
+      document.getElementById('clearGlobalSearchBtn').addEventListener('click', () => {
+        document.getElementById('globalSearchInput').value = '';
+        renderGlobalSearchTab();
+        if (window.lucide) lucide.createIcons();
+      });
+
+      // Full list controls
+      document.getElementById('listSearchInput').addEventListener('input', () => {
+        renderListTab();
+        if (window.lucide) lucide.createIcons();
+      });
+      document.getElementById('listStatusFilter').addEventListener('change', () => {
+        renderListTab();
+        if (window.lucide) lucide.createIcons();
+      });
+      document.getElementById('fullListBody').addEventListener('change', (e) => {
+        const subs = getSubscribers();
+        if (e.target.dataset.rowStatus) {
+          const sub = subs.find(s => s.id === e.target.dataset.rowStatus);
+          if (sub) {
+            sub.status = e.target.value;
+            saveState();
+            renderKPIs();
+            renderQueueTab();
+          }
+        }
+        if (e.target.dataset.rowIndb) {
+          const sub = subs.find(s => s.id === e.target.dataset.rowIndb);
+          if (sub) {
+            sub.enteredInDb = e.target.checked;
+            saveState();
+            showToast(sub.enteredInDb ? 'Позначено як внесено в базу' : 'Позначку знято');
+          }
+        }
+        if (e.target.dataset.rowReading) {
+          const sub = subs.find(s => s.id === e.target.dataset.rowReading);
+          if (sub) {
+            sub.reading = e.target.value.trim();
+            if (sub.reading) {
+              sub.status = 'done';
+              sub.receivedAt = Date.now();
+            }
+            saveState();
+            renderKPIs();
+            renderListTab();
+            if (window.lucide) lucide.createIcons();
+          }
+        }
+      });
+
+      document.getElementById('addSubscriberBtn').addEventListener('click', () => {
+        document.getElementById('addModal').classList.remove('hidden');
+      });
+      document.getElementById('saveNewSubBtn').addEventListener('click', () => {
+        const name = document.getElementById('modalName').value.trim();
+        const phones = splitPhones(document.getElementById('modalPhones').value);
+        if (!name || phones.length === 0) {
+          showToast('Вкажіть ПІБ та хоча б один номер телефону');
+          return;
+        }
+        const sub = {
+          id: 'sub_' + Date.now(),
+          account: document.getElementById('modalAccount').value.trim(),
+          name,
+          village: document.getElementById('modalVillage').value.trim(),
+          street: document.getElementById('modalStreet').value.trim(),
+          house: document.getElementById('modalHouse').value.trim(),
+          apt: '',
+          phones,
+          selectedPhoneIdx: 0,
+          status: 'pending',
+          reading: '',
+          receivedAt: null,
+          isLate: false,
+          hasPhoto: false
+        };
+        getSubscribers().push(sub);
+        if (!state.activeId) state.activeId = sub.id;
+        saveState();
+        document.getElementById('addModal').classList.add('hidden');
+        document.getElementById('modalName').value = '';
+        document.getElementById('modalAccount').value = '';
+        document.getElementById('modalPhones').value = '';
+        renderAll();
+        showToast('Абонента додано');
+      });
+
+      document.getElementById('exportCsvBtn').addEventListener('click', exportToCsv);
+      document.getElementById('clearAllBtn').addEventListener('click', () => {
+        document.getElementById('confirmClearModal').classList.remove('hidden');
+      });
+      document.getElementById('confirmClearYesBtn').addEventListener('click', () => {
+        const list = getActiveList();
+        for (const s of list.subscribers) deletePhotoFromStore(list.id, s.id);
+        list.subscribers = [];
+        state.activeId = null;
+        saveState();
+        document.getElementById('confirmClearModal').classList.add('hidden');
+        renderAll();
+        showToast('Поточний список очищено');
+      });
+
+      // Import mode visibility
+      document.querySelectorAll('input[name="importMode"]').forEach(r => {
+        r.addEventListener('change', () => {
+          const isNew = document.querySelector('input[name="importMode"]:checked').value === 'new_list';
+          document.getElementById('newListNameWrap').classList.toggle('opacity-40', !isNew);
+        });
+      });
+
+      document.getElementById('loadDemoBtn').addEventListener('click', () => {
+        const sample = [
+          'Особ. рах.;ПІБ;Насел. пункт;Вулиця;Буд;Кв;Телефон',
+          '1600000001;Іваненко Марія Петрівна;Лужани;Івана Франка;12;;0990001122, 0500003344',
+          '1600000002;Петренко Василь Іванович;Лужани;Івана Франка;15;;0670002233',
+          '1600000003;Коваленко Наталія Степанівна;Лужани;Івана Франка;18/а;2;0660004455, 0950006677'
+        ].join('\n');
+        document.getElementById('importTextarea').value = sample;
+        document.getElementById('parsePreviewBtn').click();
+      });
+
+      document.getElementById('csvFileInput').addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const baseName = file.name.replace(/\.(csv|txt|tsv)$/i, '').replace(/_/g, ' ');
+        if (!document.getElementById('newImportListName').value.trim()) {
+          document.getElementById('newImportListName').value = baseName;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          document.getElementById('importTextarea').value = reader.result || '';
+          document.getElementById('parsePreviewBtn').click();
+        };
+        reader.readAsText(file, 'utf-8');
+      });
+
+      document.getElementById('parsePreviewBtn').addEventListener('click', () => {
+        const raw = document.getElementById('importTextarea').value;
+        parsedImportBuffer = parseBulkText(raw);
+        document.getElementById('importReadyCount').textContent = parsedImportBuffer.length;
+        document.getElementById('confirmImportBtn').disabled = parsedImportBuffer.length === 0;
+        const box = document.getElementById('importPreviewBox');
+        const tbody = document.getElementById('importPreviewBody');
+        if (parsedImportBuffer.length === 0) {
+          box.classList.add('hidden');
+          showToast('Не вдалося розпізнати жодного рядка');
+          return;
+        }
+        box.classList.remove('hidden');
+        tbody.innerHTML = parsedImportBuffer.slice(0, 50).map(r => `
+          <tr>
+            <td class="px-3 py-1.5 font-mono text-slate-600">${escapeHtml(r.account || '—')}</td>
+            <td class="px-3 py-1.5 font-medium text-slate-800">${escapeHtml(r.name)}</td>
+            <td class="px-3 py-1.5 text-slate-600">${escapeHtml(formatAddress(r))}</td>
+            <td class="px-3 py-1.5 font-mono text-slate-600">${escapeHtml(r.phones.join(', ') || 'немає')}</td>
+          </tr>
+        `).join('');
+        showToast(`Розпізнано записів: ${parsedImportBuffer.length}`);
+      });
+
+      document.getElementById('confirmImportBtn').addEventListener('click', () => {
+        if (!parsedImportBuffer.length) return;
+        const mode = document.querySelector('input[name="importMode"]:checked').value;
+        const count = parsedImportBuffer.length;
+        if (mode === 'new_list') {
+          const customName = document.getElementById('newImportListName').value.trim();
+          const first = parsedImportBuffer[0];
+          const autoName = `${first.village || 'Список'} — ${first.street || new Date().toLocaleDateString('uk-UA')}`;
+          const newList = {
+            id: 'list_' + Date.now(),
+            name: customName || autoName,
+            createdAt: Date.now(),
+            subscribers: parsedImportBuffer
+          };
+          state.lists.unshift(newList);
+          state.activeListId = newList.id;
+          state.activeId = parsedImportBuffer[0].id;
+          document.getElementById('newImportListName').value = '';
+        } else if (mode === 'replace') {
+          const list = getActiveList();
+          for (const s of list.subscribers) deletePhotoFromStore(list.id, s.id);
+          list.subscribers = parsedImportBuffer;
+          state.activeId = parsedImportBuffer[0].id;
+        } else {
+          const list = getActiveList();
+          list.subscribers = list.subscribers.concat(parsedImportBuffer);
+          if (!state.activeId) state.activeId = parsedImportBuffer[0].id;
+        }
+        parsedImportBuffer = [];
+        document.getElementById('importTextarea').value = '';
+        document.getElementById('importPreviewBox').classList.add('hidden');
+        document.getElementById('confirmImportBtn').disabled = true;
+        document.getElementById('importReadyCount').textContent = '0';
+        saveState();
+        switchTab('queue');
+        showToast(`Імпортовано абонентів: ${count}`);
+      });
+
+      // Templates & Settings
+      document.getElementById('addTemplateBtn').addEventListener('click', () => {
+        state.templates.push({
+          id: 'tpl_' + Date.now(),
+          name: 'Новий шаблон ' + (state.templates.length + 1),
+          active: true,
+          text: 'Добрий день, {ім_я}! Це {підпис}. Прошу надіслати показник та фото лічильника за адресою: {село}, вул. {вулиця}, {будинок} (о/р {рахунок}). Дякую!'
+        });
+        saveState();
+        renderTemplatesTab();
+        if (window.lucide) lucide.createIcons();
+      });
+
+      document.getElementById('templatesContainer').addEventListener('input', (e) => {
+        const id = e.target.dataset.tplName || e.target.dataset.tplText;
+        if (!id) return;
+        const tpl = state.templates.find(t => t.id === id);
+        if (!tpl) return;
+        if (e.target.dataset.tplName) tpl.name = e.target.value;
+        if (e.target.dataset.tplText) tpl.text = e.target.value;
+        saveState();
+      });
+      document.getElementById('templatesContainer').addEventListener('change', (e) => {
+        if (e.target.dataset.tplActive) {
+          const tpl = state.templates.find(t => t.id === e.target.dataset.tplActive);
+          if (tpl) {
+            tpl.active = e.target.checked;
+            saveState();
+            renderTemplatesTab();
+            if (window.lucide) lucide.createIcons();
+          }
+        }
+      });
+
+      // Backup & Restore events
+      document.getElementById('exportBackupBtn').addEventListener('click', exportFullBackup);
+      document.getElementById('modalExportBackupBtn').addEventListener('click', exportFullBackup);
+      document.getElementById('importBackupBtn').addEventListener('click', triggerBackupRestore);
+      document.getElementById('modalImportBackupBtn').addEventListener('click', triggerBackupRestore);
+
+      document.getElementById('backupRestoreInput').addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const data = JSON.parse(reader.result);
+            if (!data || !Array.isArray(data.lists) || !data.lists.length || data.lists.some(list =>
+              !list || typeof list.id !== 'string' || typeof list.name !== 'string' || !Array.isArray(list.subscribers) ||
+              list.subscribers.some(sub => !sub || typeof sub.id !== 'string' || typeof sub.name !== 'string' ||
+                !Array.isArray(sub.phones) || sub.phones.some(phone => typeof phone !== 'string')))) {
+              showToast('Резервна копія має некоректну структуру — відновлення скасовано');
+              return;
+            }
+            pendingBackupData = data;
+            const totalSubs = data.lists.reduce((acc, l) => acc + (Array.isArray(l.subscribers) ? l.subscribers.length : 0), 0);
+            const photoCount = data.photos && typeof data.photos === 'object' ? Object.keys(data.photos).length : 0;
+            const tplCount = Array.isArray(data.templates) ? data.templates.length : 0;
+            const dt = data.exportedAt ? formatDateTime(new Date(data.exportedAt).getTime()) : 'невідомо';
+            document.getElementById('restoreBackupSummary').innerHTML = `
+              <div><strong>Дата копії:</strong> ${escapeHtml(dt)}</div>
+              <div><strong>Списків:</strong> ${data.lists.length} · <strong>Абонентів:</strong> ${totalSubs}</div>
+              <div><strong>Шаблонів:</strong> ${tplCount} · <strong>Фото лічильників:</strong> ${photoCount}</div>
+            `;
+            document.getElementById('restoreBackupModal').classList.remove('hidden');
+            if (window.lucide) lucide.createIcons();
+          } catch (err) {
+            showToast('Не вдалося прочитати JSON-файл');
+          }
+        };
+        reader.readAsText(file, 'utf-8');
+      });
+
+      document.getElementById('restoreReplaceBtn').addEventListener('click', async () => {
+        if (!pendingBackupData) return;
+        const data = pendingBackupData;
+        state.lists = data.lists;
+        state.activeListId = data.activeListId || (data.lists[0] && data.lists[0].id) || null;
+        if (Array.isArray(data.templates) && data.templates.length) state.templates = data.templates;
+        if (data.settings) state.settings = Object.assign(state.settings, data.settings);
+        if (Array.isArray(data.sendLog)) state.sendLog = data.sendLog;
+        state.activeId = null;
+        if (data.photos && typeof data.photos === 'object') {
+          for (const [k, v] of Object.entries(data.photos)) {
+            const sep = k.indexOf('::');
+            if (sep > 0 && v) {
+              await savePhotoToStore(k.slice(0, sep), k.slice(sep + 2), v);
+            }
+          }
+        }
+        pendingBackupData = null;
+        ensureActiveList();
+        saveState();
+        document.getElementById('restoreBackupModal').classList.add('hidden');
+        document.getElementById('listsModal').classList.add('hidden');
+        renderAll();
+        showToast('Базу повністю відновлено!');
+      });
+
+      document.getElementById('restoreMergeBtn').addEventListener('click', async () => {
+        if (!pendingBackupData) return;
+        const data = pendingBackupData;
+        const photosMap = data.photos && typeof data.photos === 'object' ? data.photos : {};
+        let addedLists = 0;
+        for (const origList of data.lists) {
+          const newListId = 'list_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+          const newSubs = [];
+          for (const origSub of (origList.subscribers || [])) {
+            const newSubId = 'sub_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+            const oldKey = photoKey(origList.id, origSub.id);
+            let hasPhoto = Boolean(origSub.hasPhoto);
+            if (photosMap[oldKey]) {
+              await savePhotoToStore(newListId, newSubId, photosMap[oldKey]);
+              hasPhoto = true;
+            }
+            newSubs.push(Object.assign({}, origSub, { id: newSubId, hasPhoto }));
+          }
+          state.lists.unshift({
+            id: newListId,
+            name: origList.name,
+            createdAt: origList.createdAt || Date.now(),
+            subscribers: newSubs
+          });
+          addedLists++;
+        }
+        pendingBackupData = null;
+        saveState();
+        document.getElementById('restoreBackupModal').classList.add('hidden');
+        document.getElementById('listsModal').classList.add('hidden');
+        renderAll();
+        showToast(`Додано списків із копії: ${addedLists}`);
+      });
+
+      document.getElementById('saveSettingsBtn').addEventListener('click', () => {
+        state.settings.sender = document.getElementById('settingSender').value.trim() || 'контролер';
+        state.settings.deadline = document.getElementById('settingDeadline').value.trim() || 'найближчих 2 днів';
+        state.settings.hourlyLimit = Math.max(3, Math.min(50, parseInt(document.getElementById('settingHourlyLimit').value, 10) || 12));
+        state.settings.cooldownSec = Math.max(0, Math.min(300, parseInt(document.getElementById('settingCooldown').value, 10) || 0));
+        saveState();
+        renderAll();
+        showToast('Налаштування збережено');
+      });
+    }
+
+    (async () => {
+      await initIDB();
+      loadState();
+      initEvents();
+      renderAll();
+    })();
+  </script>
+</body>
+</html>
